@@ -513,9 +513,42 @@ int main(int argc, char** argv) {
       runtime.dispatch("show", "", Context{42, 1, "A", "everyone", "GC_EP3", false, true, ""});
       check(host.logs.size() == 1 && host.logs[0] == "a b\nc|nil|nil", "package_text wrong");
       check(Runtime::valid_data_file_name("pets.txt") && Runtime::valid_data_file_name("my-list_2.txt") &&
+              Runtime::valid_data_file_name("pets.csv") && !Runtime::valid_data_file_name("pets.CSV") &&
+              !Runtime::valid_data_file_name(".csv") && !Runtime::valid_data_file_name("x.xlsx") &&
               !Runtime::valid_data_file_name("Pets.txt") && !Runtime::valid_data_file_name("../x.txt") &&
               !Runtime::valid_data_file_name("a/b.txt") && !Runtime::valid_data_file_name(".txt") &&
               !Runtime::valid_data_file_name("x.lua") && !Runtime::valid_data_file_name(".hidden.txt"), "data file names wrong");
+
+      // CSV as spreadsheets save it (Csv.hh): BOM, CRLF, quoted cells with commas, doubled quotes and line breaks
+      auto csv = parse_csv("\xEF\xBB\xBF" "name,model,part\r\n"
+                           "\r\n"
+                           "a,\"b, c\",\"say \"\"hi\"\"\"\r\n"
+                           "\"multi\nline\",,\r\n"
+                           "last,x");
+      check(csv.error.empty() && csv.rows.size() == 4, "csv row count wrong");
+      check(csv.rows[0].line == 1 && csv.rows[0].fields == std::vector<std::string>{"name", "model", "part"}, "csv header/BOM wrong");
+      check(csv.rows[1].line == 3 && csv.rows[1].fields == std::vector<std::string>{"a", "b, c", "say \"hi\""}, "csv quoting wrong");
+      check(csv.rows[2].line == 4 && csv.rows[2].fields == std::vector<std::string>{"multi\nline", "", ""}, "csv line break in a cell wrong");
+      check(csv.rows[3].line == 6 && csv.rows[3].fields == std::vector<std::string>{"last", "x"}, "csv line numbers after a multi-line cell wrong");
+      check(parse_csv("a\rb\nc").rows.size() == 3 && parse_csv("").rows.empty() && parse_csv("\xEF\xBB\xBF").rows.empty(), "csv line ends wrong");
+      auto open = parse_csv("ok\nx,\"never closed\nmore");
+      check(open.rows.size() == 1 && open.error == "line 2: a quoted field is not closed", "unclosed quote not reported");
+      check(!parse_csv(std::string(65, ',')).error.empty() && parse_csv(std::string(63, ',')).error.empty(), "csv field limit wrong");
+      check(parse_csv("a\nb\nc", 2).error == "more than 2 rows", "csv row limit wrong");
+      check(parse_csv("x\"y,\"z\"w").rows[0].fields == std::vector<std::string>{"x\"y", "zw"}, "csv stray quotes wrong");
+      Runtime rows(host, {"t", "1", R"lua(
+        local rows, err = extensions.csv_rows("n,m\r\n\"a,b\",2\r\n")
+        assert(err == nil and #rows == 2 and rows[2][1] == "a,b" and rows[2][2] == "2" and rows[2].line == 2)
+        local partial, bad = extensions.csv_rows("x\n\"y")
+        assert(#partial == 1 and bad == "line 2: a quoted field is not closed")
+      )lua", {}, {}});
+      bool refused = false;
+      try {
+        Runtime not_text(host, {"t", "1", "extensions.csv_rows(5)", {}, {}});
+      } catch (const std::exception&) {
+        refused = true;
+      }
+      check(refused, "csv_rows accepted a number");
       Runtime fine(host, {"t", "1", "local x = 1", {}, {}, 0, 0, {}, {{"a.txt", "ok"}}});   // the control: a good file loads
       for (const auto& bad : std::vector<std::map<std::string, std::string>>{
                {{"../x.txt", ""}}, {{"a.txt", std::string("x\0y", 3)}}, {{"a.txt", std::string(64 * 1024 + 1, 'x')}}}) {
@@ -539,20 +572,25 @@ int main(int argc, char** argv) {
         TestHost host;
         Settings settings{{"choices", setting("Sonic : s.bml : body.nj : idle.njm : walk.njm : 60, bad:, dog:d.bml")},
             {"side", setting(9)}, {"behind", setting(6)}};
-        // pets.txt as a server admin writes it: comments, CRLF line ends, tabs, "-" for a field left out, a bad line.
-        std::map<std::string, std::string> files{{"pets.txt",
-            "# name model part idle walk scale\r\n"
-            "booma\tbm_ene_booma.bml  booma_body.nj  booma_stand.njm  booma_move.njm  50  # a comment\r\n"
-            "\r\n"
-            "Rappy  bm_ene_rappy.bml  -  rappy_idle.njm\r\n"
+        // pets.csv as a spreadsheet saves it: BOM, CRLF, header row, a comment row, an empty row, a quoted cell,
+        // spaces around cells, "-" for a cell left out, short rows, a bad row and a repeated name.
+        std::map<std::string, std::string> files{{"pets.csv",
+            "\xEF\xBB\xBF" "name,model,part,idle,walk,scale_percent,who,offset\r\n"
+            "# the cells of this row are ignored,,,,,,\r\n"
+            "booma, bm_ene_booma.bml ,booma_body.nj,booma_stand.njm,booma_move.njm,50,,2.5\r\n"
+            ",,,,,,\r\n"
+            "\"Rappy\",bm_ene_rappy.bml,-,rappy_idle.njm\r\n"
             "broken\r\n"
-            "booma  other.bml\r\n"}};
+            "booma,other.bml\r\n"
+            "sinker,s.bml,,,,,,deep\r\n"
+            "flyer,f.bml,,,,,,101\r\n"}};
         Runtime pets(host, {"pets", "0.2.0", read_file(argv[2]), grants, {}, 0, 0, settings, files});
         pets.activate("startup");
         auto logged = [&](const std::string& text) {
           return std::any_of(host.logs.begin(), host.logs.end(), [&](const std::string& l) { return l.find(text) != std::string::npos; });
         };
-        check(logged("pets.txt line 5") && logged("Pet booma is listed twice (pets.txt line 6)") && logged("setting choices:  bad:"),
+        check(logged("pets.csv line 6") && logged("Pet booma is listed twice (pets.csv line 7)") && logged("setting choices:  bad:") &&
+                logged("(pets.csv line 8): offset must be") && logged("(pets.csv line 9): offset must be"),
             "bad pet lines not logged");
         pets.dispatch("pet", "", ctx(44));
         check(host.replies.back() == "Pets: booma, rappy, sonic, dog. Use: pet <name>, pet off", "pet list wrong");
@@ -560,12 +598,12 @@ int main(int argc, char** argv) {
         auto b = parse(host.scenes.snapshot(20, "L1", 1, 64, any_slot, true));
         check(b.count == 1 && std::string(b.objects[0].model) == "bm_ene_booma.bml" && std::string(b.objects[0].part) == "booma_body.nj" &&
                 std::string(b.objects[0].motion) == "booma_stand.njm" && std::string(b.objects[0].move) == "booma_move.njm" &&
-                b.objects[0].scale == 0.5f, "pet from pets.txt wrong");
+                b.objects[0].scale == 0.5f && b.objects[0].y == 2.5f, "pet from pets.csv wrong (or its offset)");
         host.scenes.remove_attached(49);
         pets.dispatch("pet", "rappy", ctx(48));
         b = parse(host.scenes.snapshot(20, "L1", 1, 64, any_slot, true));
         check(b.count == 1 && !b.objects[0].part[0] && std::string(b.objects[0].motion) == "rappy_idle.njm" && !b.objects[0].move[0] &&
-                b.objects[0].scale == 1.0f, "pets.txt defaults wrong");
+                b.objects[0].scale == 1.0f && b.objects[0].y == 0.0f, "pets.csv defaults wrong");
         host.scenes.remove_attached(48);
         pets.dispatch("pet", "SONIC", ctx(45));
         auto s = parse(host.scenes.snapshot(20, "L1", 1, 64, any_slot, true));
@@ -573,7 +611,7 @@ int main(int argc, char** argv) {
                 s.objects[0].z == -6.0f && s.objects[0].scale == 0.6f && std::string(s.objects[0].part) == "body.nj" &&
                 std::string(s.objects[0].motion) == "idle.njm" && std::string(s.objects[0].move) == "walk.njm",
             "pet object wrong");
-        check(host.replies.back() == "Your sonic follows you now (Caelum players can see it)." &&
+        check(host.replies.back() == "Your sonic follows you now." &&
                 host.players.players[key].values["pet"] == "sonic", "pet not remembered");
         pets.dispatch("pet", "cat", ctx(46));
         check(host.replies.back() == "No pet named cat. Pets: booma, rappy, sonic, dog", "unknown pet reply wrong");
@@ -618,6 +656,95 @@ int main(int argc, char** argv) {
       }
     }
 
+    // --- A pet list longer than one message (messages are cut after 200 bytes) ---
+    if (argc > 3) {
+      TestHost host;
+      std::vector<std::string> names{"rappy", "rappy2", "rappy3", "rappy4", "rappy5", "rappy6", "rappy7", "rappy8",
+          "rappy9", "booma", "booma2", "booma3", "hildebear", "hildebear2", "hildebear3", "wolf", "wolf2", "robot",
+          "robot2", "slime", "slime2", "chaosbringer", "chaossorcerer", "delsaber", "dimenian", "lagdimenian", "sodimenian"};
+      std::string csv_text = "name,model\n";
+      for (const auto& name : names) csv_text += name + "," + name + ".bml\n";
+      Settings settings{{"choices", setting("")}, {"side", setting(9)}, {"behind", setting(6)}};
+      std::set<std::string> grants{"commands", "chat.reply", "events", "lobby.read", "caelum.scene", "players.store"};
+      Runtime pets(host, {"pets", "0.4.0", read_file(argv[2]), grants, {}, 0, 0, settings, {{"pets.csv", csv_text}}});
+      pets.activate("startup");
+      auto check_list = [&](const std::string& command, const std::string& first_prefix, bool usage_at_end) {
+        size_t before = host.replies.size();
+        pets.dispatch("pet", command, Context{60 + before, 1, "Alice", "everyone", "GC_EP3", false, true, ""});
+        std::vector<std::string> sent(host.replies.begin() + before, host.replies.end());
+        check(sent.size() >= 2 && sent.size() <= 4 && sent[0].starts_with(first_prefix), "long pet list not split");
+        std::string all = " ";
+        for (const auto& message : sent) {
+          check(message.size() <= 200, "pet list message longer than 200 bytes");
+          all += message + " ";
+        }
+        std::replace(all.begin(), all.end(), ',', ' ');
+        std::replace(all.begin(), all.end(), '.', ' ');
+        for (const auto& name : names) {
+          check(all.find(" " + name + " ") != std::string::npos, "a pet is missing from the split list");
+        }
+        check(!usage_at_end || sent.back().find("Use: pet <name>, pet off") != std::string::npos, "usage hint lost");
+      };
+      check_list("", "Pets: rappy, rappy2", true);
+      check_list("unicorn", "No pet named unicorn. Pets: rappy", false);
+      check(pets.diagnostics().callback_errors == 0, "long pet list faulted");
+    }
+
+    // --- Display names (displayname column, 9th/8th choices field) in every message to players ---
+    if (argc > 3) {
+      const std::string key = "p0123456789abcdef01234567";
+      auto ctx = [&](uint64_t id) { return Context{id, 1, "Alice", "everyone", "GC_EP3", false, true, key}; };
+      std::set<std::string> grants{"commands", "chat.reply", "events", "lobby.read", "caelum.scene", "players.store"};
+      {
+        TestHost host;
+        host.strict = true;
+        host.levels[81] = {"moderator", "admin"};
+        std::map<std::string, std::string> files{{"pets.csv",
+            "name,displayname,model,who\n"
+            "nanodragon,Nano Dragon,n.bml,\n"
+            "rappy,,r.bml,\n"
+            "kitty,Kitty Cat,k.bml,admin\n"
+            "longname,An Extremely Long Pet Display Name,l.bml,\n"}};
+        Settings settings{{"choices", setting("fox:f.bml:::::::Red Fox")}, {"side", setting(9)}, {"behind", setting(6)}};
+        Runtime pets(host, {"pets", "0.4.0", read_file(argv[2]), grants, {}, 0, 0, settings, files});
+        pets.activate("startup");
+        check(std::any_of(host.logs.begin(), host.logs.end(), [](const std::string& l) {
+          return l.find("(pets.csv line 5): displayname is longer than 32 bytes") != std::string::npos;
+        }), "overlong pet display name not logged");
+        pets.dispatch("pet", "", ctx(80));
+        check(host.replies.back() == "Pets: Nano Dragon (nanodragon), rappy, Red Fox (fox). Use: pet <name>, pet off",
+            "pet list without display names");
+        pets.dispatch("pet", "", ctx(81));
+        check(host.replies.back() ==
+                "Pets: Nano Dragon (nanodragon), rappy, Kitty Cat (kitty, admins), Red Fox (fox). Use: pet <name>, pet off",
+            "staff pet list without display names");
+        pets.dispatch("pet", "NanoDragon", ctx(52));
+        check(host.replies.back() == "Your Nano Dragon follows you now.", "follow message without the display name");
+        pets.dispatch("pet", "kitty", ctx(83));
+        check(host.replies.back() == "The Kitty Cat is for admins only.", "refusal without the display name");
+        pets.dispatch("pet", "fox", ctx(53));
+        check(host.replies.back() == "Your Red Fox follows you now.", "choices display name not used");
+        pets.dispatch("pet", "rappy", ctx(54));
+        check(host.replies.back() == "Your rappy follows you now." && pets.diagnostics().callback_errors == 0,
+            "empty display name did not fall back to the name");
+      }
+      {
+        TestHost host;
+        std::map<std::string, std::string> files{{"hats.csv", "name,displayname,model\ntophat,Top Hat,t.bml\ncap,,c.bml\n"}};
+        Runtime hats(host, {"wearhat", "0.3.0", read_file(argv[3]), grants, {}, 0, 0,
+                            {{"choices", setting("crown:cr.bml::::::Royal Crown")}}, files});
+        hats.activate("startup");
+        hats.dispatch("wearhat", "", ctx(90));
+        check(host.replies.back() == "Hats: Top Hat (tophat), cap, Royal Crown (crown). Use: wearhat <name>, wearhat off",
+            "hat list without display names");
+        hats.dispatch("wearhat", "tophat", ctx(55));
+        check(host.replies.back() == "You are wearing the Top Hat.", "hat message without the display name");
+        hats.dispatch("wearhat", "crown", ctx(56));
+        check(host.replies.back() == "You are wearing the Royal Crown." &&
+                hats.diagnostics().callback_errors == 0, "hat choices display name not used");
+      }
+    }
+
     // --- The "admin" permission level ---
     {
       TestHost host;
@@ -649,13 +776,14 @@ int main(int argc, char** argv) {
       {
         TestHost host;
         staffed(host);
-        std::map<std::string, std::string> files{{"pets.txt",
-            "dog d.bml - - - - everyone\nbird b.bml - - - - Moderator\nkitty k.bml - - - - admins\npup p.bml - - - - mods\n"}};
+        // Columns in another order, "scale" instead of scale_percent, LF line ends
+        std::map<std::string, std::string> files{{"pets.csv",
+            "Who,Name,Model,Scale\neveryone,dog,d.bml,\nModerator,bird,b.bml,\nadmins,kitty,k.bml,\nmods,pup,p.bml,\n"}};
         Settings settings{{"choices", setting("fox:f.bml::::")}, {"side", setting(9)}, {"behind", setting(6)}};
         Runtime pets(host, {"pets", "0.3.0", read_file(argv[2]), grants, {}, 0, 0, settings, files});
         pets.activate("startup");
         check(std::any_of(host.logs.begin(), host.logs.end(), [](const std::string& l) {
-          return l.find("pets.txt line 4") != std::string::npos && l.find("who must be") != std::string::npos;
+          return l.find("pets.csv line 5") != std::string::npos && l.find("who must be") != std::string::npos;
         }), "bad who not logged");
         pets.dispatch("pet", "", ctx(44));
         check(host.replies.back() == "Pets: dog, fox. Use: pet <name>, pet off", "player sees staff pets");
@@ -681,12 +809,18 @@ int main(int argc, char** argv) {
       {
         TestHost host;
         staffed(host);
-        std::map<std::string, std::string> files{{"hats.txt",
-            "# hats\r\ncap c.bml - - - - -\r\ncrown cr.bml crown.gj 1.2 80 -5 admin\r\nhalo h.bml - 3 - - moderator\r\nbad x.bml - high\r\n"}};
-        Runtime hats(host, {"wearhat", "0.2.0", read_file(argv[3]), grants, {}, 0, 0, {{"choices", setting("")}}, files});
+        // hats.csv as a spreadsheet saves it: BOM, CRLF, header row, "-" and empty cells, a quoted cell, a bad row
+        std::map<std::string, std::string> files{{"hats.csv",
+            "\xEF\xBB\xBF" "name,model,part,height,scale_percent,tilt,who\r\n"
+            "cap,c.bml,-,,,,\r\n"
+            "crown,cr.bml,\"crown.gj\",1.2,80,-5,admin\r\n"
+            "halo,h.bml,,3,,,moderator\r\n"
+            "bad,x.bml,,high\r\n"
+            "# a comment row,,,,,,\r\n"}};
+        Runtime hats(host, {"wearhat", "0.3.0", read_file(argv[3]), grants, {}, 0, 0, {{"choices", setting("")}}, files});
         hats.activate("startup");
-        check(std::any_of(host.logs.begin(), host.logs.end(), [](const std::string& l) { return l.find("hats.txt line 5") != std::string::npos; }),
-            "bad hat line not logged");
+        check(std::any_of(host.logs.begin(), host.logs.end(), [](const std::string& l) { return l.find("hats.csv line 5") != std::string::npos; }),
+            "bad hat row not logged");
         hats.dispatch("wearhat", "", ctx(44));
         check(host.replies.back() == "Hats: cap. Use: wearhat <name>, wearhat off", "player sees staff hats");
         hats.dispatch("wearhat", "", ctx(47));
@@ -699,7 +833,7 @@ int main(int argc, char** argv) {
         hats.dispatch("wearhat", "crown", ctx(51));
         s = parse(host.scenes.snapshot(20, "L1", 1, 64, any_slot, true));
         check(s.count == 2 && std::string(s.objects[1].part) == "crown.gj" && s.objects[1].y == 1.2f && s.objects[1].scale == 0.8f &&
-                s.objects[1].rx == -5.0f, "hat from hats.txt wrong");
+                s.objects[1].rx == -5.0f, "hat from hats.csv wrong");
         check(hats.diagnostics().callback_errors == 0, "wearhat faulted on permissions");
       }
     }

@@ -907,15 +907,17 @@ void send_ship_info(std::shared_ptr<Channel> ch, const std::string& text) {
 }
 
 void send_text_message(std::shared_ptr<Channel> ch, const std::string& text) {
-  if ((ch->version != Version::DC_NTE) && (ch->version != Version::DC_11_2000)) {
+  if (is_ep3(ch->version)) {
+    // Teaserv: Episode 3 clients break B0 text inside words; break it at word boundaries instead (Text.hh).
+    // Other versions keep their own layout (their window widths are not measured).
+    send_header_text(ch, 0xB0, 0, word_wrap_ep3_text(add_color(text)), ColorMode::NONE);
+  } else if ((ch->version != Version::DC_NTE) && (ch->version != Version::DC_11_2000)) {
     send_header_text(ch, 0xB0, 0, text, ColorMode::ADD);
   }
 }
 
 void send_text_message(std::shared_ptr<Client> c, const std::string& text) {
-  if ((c->version() != Version::DC_NTE) && (c->version() != Version::DC_11_2000)) {
-    send_header_text(c->channel, 0xB0, 0, text, ColorMode::ADD);
-  }
+  send_text_message(c->channel, text);
 }
 
 void send_text_message(std::shared_ptr<Lobby> l, const std::string& text) {

@@ -780,3 +780,13 @@ std::string escape_player_name(std::string_view name);
 // syntax, so checking for '/' alone is not enough.
 bool is_unsafe_filename_char(char ch);
 bool is_safe_filename_component(std::string_view name);
+
+// Teaserv: word wrap for Episode 3 text messages (command B0). The client lays the text out in its message window
+// by pixel width, one character at a time, so long messages break inside words. This inserts '\n' at word
+// boundaries instead, using the client's own rule: 247 units per line, per-glyph widths from its font table
+// (PsoV3.dol 0x80446EE8; space 9, full-width characters 18), colour codes (\tC#) and language markers (\tE, \tJ)
+// without width, '\n' starting a new line. A word longer than a line is broken where the client would break it.
+// `text` is the displayed form: UTF-8 with \t escape codes, as produced by add_color.
+constexpr size_t EP3_TEXT_MESSAGE_LINE_WIDTH = 247;
+size_t ep3_text_width(std::string_view text);
+std::string word_wrap_ep3_text(std::string_view text, size_t line_width = EP3_TEXT_MESSAGE_LINE_WIDTH);

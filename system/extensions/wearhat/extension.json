@@ -1,14 +1,14 @@
 {
   "id": "wearhat",
   "name": "Hats",
-  "description": "Lets Caelum players wear a hat in Caelum-only lobbies ($wearhat). The hats come from hats.txt and a server modpack.",
-  "version": "0.2.0",
+  "description": "Lets Caelum players wear a hat in Caelum-only lobbies ($wearhat). The hats come from hats.csv (a spreadsheet file in the package folder) and a server modpack.",
+  "version": "0.3.0",
   "api_version": 1,
   "entry": "main.lua",
   "permissions": ["commands", "chat.reply", "events", "lobby.read", "caelum.scene", "players.store"],
   "dependencies": [],
-  "data_files": ["hats.txt"],
+  "data_files": ["hats.csv"],
   "settings": {
-    "choices": {"type": "string", "label": "More hats", "description": "Extra hats without editing hats.txt: name:model.bml:part:height:scale_percent:tilt:who entries separated by commas. hats.txt wins a name listed in both.", "default": "", "max_bytes": 1024}
+    "choices": {"type": "string", "label": "More hats", "description": "Extra hats without editing hats.csv: name:model.bml:part:height:scale_percent:tilt:who:displayname entries separated by commas. hats.csv wins a name listed in both.", "default": "", "max_bytes": 1024}
   }
 }

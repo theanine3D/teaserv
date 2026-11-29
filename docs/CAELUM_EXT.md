@@ -53,7 +53,7 @@ position to one decimal place and the lobby's name and number. The height is exa
 | `bone` | With `attach`: `"root"` (default: the player's position and facing), `"head"` (skeleton node 58, where the game draws head parts), `"head_top"` (node 57) or a node number 0-63. On a bone, `x`/`y`/`z`/`rot_*` are in that node's frame, which turns with the animation; the head node's axes are oblique, so use `upright`. |
 | `upright` | With a bone: the bone gives only the place; the object stays level and faces the player's way (`x`/`y`/`z` in the player's frame). The setting for hats: `{bone = "head", upright = true, y = 1.5}` sits on the head and bobs with it. |
 | `follow` | With the root: a pet. It trails the player (each frame it moves 8% of the way to its place `x`/`z` beside the player), turns the way it moves, and a jump of over 150 units snaps it. |
-| `move_motion` | With `follow`: the motion played while the pet is catching up (more than 2 units away); `motion` otherwise. |
+| `move_motion` | With `follow`: the motion played while the pet is catching up (more than 2 units away); `motion` otherwise. Caelum (2026-11-29 build and later) cross-fades between the two over a quarter second for chunk (`.nj`) models such as the Episode III creatures; `.gj` models switch at once. |
 
 Attached objects are drawn by the client for each player right after the player's body (the game's
 `DrawAttachedParts`), so they follow the animation exactly and appear in the see-through-walls outline too. In the
@@ -169,31 +169,57 @@ the object when the player leaves a lobby; games are skipped. Only Caelum player
 - `$wearhat <name>`: a hat on the head bone (`bone = "head"`, `upright`). `$wearhat off` takes it off; `$wearhat`
   lists the hats.
 
-The pets are listed in `system/extensions/pets/pets.txt` and the hats in `system/extensions/wearhat/hats.txt`
-(package data files, see EXTENSIONS.md), one line each. A pet line names the BML, the model in it and which of its
-motions are the idle and the walk, since every BML names its motions its own way. `-` leaves a field out, `#` starts a
-comment; edit a file and run `extensions reload`:
+The pets are listed in `system/extensions/pets/pets.csv` and the hats in `system/extensions/wearhat/hats.csv`
+(package data files, see EXTENSIONS.md); edit a file and run `extensions reload`.
+
+Both are spreadsheet files: open one in Excel, LibreOffice Calc or Google Sheets, one pet or hat per row, and save it
+as CSV (UTF-8, comma separated). The first row names the columns, in any order and any case; `name` and `model` are
+required. Empty rows and rows whose first cell starts with `#` are skipped; an empty cell (or `-`) takes the default.
+The files follow RFC 4180 as spreadsheets write it: a UTF-8 byte order mark, CRLF or LF line ends, and quoted cells
+with commas, doubled quotes or line breaks are all read correctly. (Before 0.4.0 of the pets package and 0.3.0 of the
+wearhat package the lists were `pets.txt` and `hats.txt` with space-separated columns; they are no longer read.
+Convert an old one by opening it in a spreadsheet with "space" and "tab" as separators, merging separators, deleting
+the `#` comment rows and adding the header row, then saving it as `.csv`.)
+
+A pet row names the BML, the model in it and which motions are the idle and the walk, since every BML names its
+motions its own way:
 
 ```text
-# pets.txt
-# name    model                  part                 idle                  walk             scale  who
-booma     bm_ene_booma.bml       booma_body.nj        booma_wait.njm        booma_walk.njm   50     everyone
-eggman    bm_obj_city_sonic.bml  re_b_eggman_body.nj  wait_eggman_body.njm  -                50     moderator
-
-# hats.txt
-# name    model                  part                 height  scale  tilt  who
-crown     hat_crown.bml          crown.gj             1.2     80     -5    admin
+name,displayname,model,part,idle,walk,scale_percent,who
+rappy3,Pal Rappy,bm_ene_palrappy_model.bml,re3_pal_lappy.nj,wait_re3_b_base.njm,run_re3_b_base.njm,60,everyone
+eggman,Dr. Eggman,bm_obj_city_sonic.bml,re_b_eggman_body.nj,wait_eggman_body.njm,,50,moderator
 ```
 
-(The Booma and crown names are placeholders; take the real member names from the BML.) Invalid lines are skipped and
-named in the server log. The `choices` setting of each package adds more without editing the file: entries separated
-by commas, fields by colons in the same order (file names cannot contain either). A name in both the file and `choices`
-is taken from the file.
+Motions are `.njm` names. They need not be in the model's BML: Caelum (2026-11-29 build and later) finds a motion in
+whichever BML holds it, so for an Episode 3 creature such as the Rappy, `wait_re3_b_base.njm` (in
+`bm_ene_rappy_motion.bml`) is enough in the `idle` column.
 
-| List | Fields | Defaults for `-` |
+A hat row names the BML, the model in it and how it sits on the head (it stays level and faces the way the player
+faces; model it standing upright with its front toward +Z):
+
+```text
+name,displayname,model,part,height,scale_percent,tilt,who
+crown,Royal Crown,hat_crown.bml,crown.gj,1.2,80,-5,admin
+```
+
+`displayname` (both lists) is the name players read in messages: "Your Nano Dragon follows you now.", "The Royal
+Crown is for admins only." Players still type `name`, so the lists show both: `Pets: Nano Dragon (nanodragon), ...`
+(only the display name when the two are the same). Empty: `name` is used. At most 32 bytes.
+
+(The crown names are placeholders; take the real member names from the BML.) Invalid rows and lines are skipped and
+named in the server log with their line number. The `choices` setting of each package adds more without editing the
+file: entries separated by commas, fields by colons (file names and display names cannot contain either), in the
+order `name:model:part:idle:walk:scale_percent:who:offset:displayname` for pets and
+`name:model:part:height:scale_percent:tilt:who:displayname` for hats; trailing fields may be left out. A name in both
+the file and `choices` is taken from the file.
+
+| List | Columns or fields | Defaults for an empty cell or `-` |
 | --- | --- | --- |
-| `pets.txt` | `name model part idle walk scale who` | first model, no motion, walk = idle, 100, everyone |
-| `hats.txt` | `name model part height scale tilt who` | first model, 1.5 units above the head bone, 100, 0 degrees (`rot_x`), everyone |
+| `pets.csv` | `name displayname model part idle walk scale_percent who offset` (header row; `scale` also accepted; `displayname` and `offset` optional) | name, first model, no motion, walk = idle, 100, everyone, 0 |
+| `hats.csv` | `name displayname model part height scale_percent tilt who` (header row; `scale` also accepted; `displayname` optional) | name, first model, 1.5 units above the head bone, 100, 0 degrees (`rot_x`), everyone |
+
+`offset` lifts a pet above the ground (or lowers it with a negative number) for a model that sinks into the floor or
+floats: units, decimals allowed, -100 to 100. Caelum adds it to the player's height (`y` of the pet object).
 
 ```json
 {"id": "pets", "grants": ["commands", "chat.reply", "events", "lobby.read", "caelum.scene", "players.store"],

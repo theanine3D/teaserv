@@ -105,8 +105,12 @@ limits, Accounts, Lobby events, Episode 3, Games, Logging, Statistics, Extension
 - **Backup before each save.** The previous file is copied to `config-backups/` in the server folder, with the date
   and time in its name (`config.json.2026-11-12_14-24-47.bak`). To go back, stop the server and copy a backup over
   `system/config.json`. Backups are never deleted by the program.
-- **Restart or not.** After saving, the window says which changes can be applied at once and which need a restart,
-  and offers a button for each: **Apply now (no restart)** sends `reload config`; **Restart the server now** restarts.
+- **Buttons.** The bottom of the window always has **Save**, **Undo my changes** (reload the files and forget unsaved
+  edits) and **Close**.
+- **Restart or not.** After saving, the window says which changes can be applied at once and which need a restart.
+  While the server is running it adds a button for each at the bottom: **Apply now (no restart)** sends `reload
+  config` (and `extensions reload` for changes on the Extensions page); **Restart the server now** restarts. When the
+  server is not running there are no such buttons: it uses the saved values when it starts.
   Fields that need a restart are marked "needs a server restart": the game, DNS and other listening ports, the
   statistics interval and the welcome message (a changed message reached players only after a restart). The status window keeps a note of saved settings that still wait for a restart.
 - **Episode 3 lobby media** edits the pictures, models and animations of the Episode 3 card lobby: the
@@ -181,8 +185,11 @@ settings.
 - **Remove...** asks first; on save the package is turned off and its folder is moved to
   `config-backups/removed-extensions/<id>.<date>` (move it back to undo). Its saved data in `system/extensions-state/`
   is kept. A package that is on in `config.json` but has no folder is shown as missing and can be removed from the list.
-- **Apply now** after saving sends `reload config` and then `extensions reload`; a failed reload keeps the extensions
-  that were running and the window shows the server's message.
+- **When changes apply.** Nothing on the page changes the server until **Save** (only the two Add buttons copy
+  package folders at once, and those stay off). While the server is running, **Save** then shows **Apply now (no
+  restart)** at the bottom of the window; it sends `reload config` and then `extensions reload`. A failed reload keeps
+  the extensions that were running, and the window shows the server's message. When the server is not running, the
+  changes apply when it next starts.
 
 The page writes the whole `Extensions` group when something on it changed (other keys in the group and in each
 package entry are kept; comments inside the group are not). It never runs package code.
@@ -230,8 +237,9 @@ places (the game shows at most 8), places shared by two groups, and two entries 
 The last three also make Lua extension scenes refuse to run in that lobby.
 
 Saving rewrites only the `Episode3LobbyBanners` value in `config.json` (one entry per line, places in hexadecimal);
-comments inside that list are not kept. Media changes need no restart: press **Apply now** (`reload config`), and
-players see the new media the next time they log in. If the list in `config.json` is not a list the server accepts,
+comments inside that list are not kept. Media changes need no restart: while the server is running, press **Apply
+now (no restart)** (`reload config`), the button that appears at the bottom of the window after **Save**; players see
+the new media the next time they log in. If the list in `config.json` is not a list the server accepts,
 the page says why and shows it empty; saving the page then replaces it.
 
 ## Logs

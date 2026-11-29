@@ -630,6 +630,7 @@ int Runtime::initialize(lua_State* L) {
       {"migrate", api<&Runtime::register_migration>},
       {"setting", api<&Runtime::setting>},
       {"package_text", api<&Runtime::package_text>},
+      {"csv_rows", api<&Runtime::csv_rows>},
       {"has_permission", api<&Runtime::has_permission>},
       {"lobby", api<&Runtime::lobby>},
       {"scene_capabilities", api<&Runtime::scene_capabilities>},
@@ -1161,7 +1162,9 @@ int Runtime::command_list(lua_State* L) {
 }
 
 bool Runtime::valid_data_file_name(const std::string& name) {
-  if (name.size() < 5 || name.size() > 64 || name[0] == '.' || name.substr(name.size() - 4) != ".txt") return false;
+  // Text or CSV (a list edited in a spreadsheet, such as the pets package's pets.csv)
+  if (name.size() < 5 || name.size() > 64 || name[0] == '.' ||
+      (name.substr(name.size() - 4) != ".txt" && name.substr(name.size() - 4) != ".csv")) return false;
   for (char ch : name) {
     if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.')) return false;
   }
@@ -1191,6 +1194,37 @@ int Runtime::package_text(lua_State* L) {
   if (it == this->package.data_files.end()) lua_pushnil(L);
   else lua_pushlstring(L, it->second.data(), it->second.size());
   return 1;
+}
+
+int Runtime::csv_rows(lua_State* L) {
+  // Splits CSV text (a package's data file, say) into rows: {{line = 3, "field", "field", ...}, ...}, then an
+  // error message or nil (Csv.hh). Pure: no files, no grant. Input is bounded like one data file.
+  if (++this->api_calls > 32) throw std::runtime_error("callback API call budget exceeded");
+  if (lua_gettop(L) != 1 || lua_type(L, 1) != LUA_TSTRING) throw std::runtime_error("csv_rows expects one string");
+  size_t size = 0;
+  const char* data = lua_tolstring(L, 1, &size);
+  if (size > MAX_DATA_FILE_BYTES) throw std::runtime_error("csv_rows text is larger than 64 KiB");
+  this->current_csv = parse_csv(std::string_view(data, size));
+  // The rows stay owned by this Runtime while Lua allocates (an allocation error longjmps out of here)
+  const auto& csv = this->current_csv;
+  lua_createtable(L, csv.rows.size(), 0);
+  for (size_t z = 0; z < csv.rows.size(); z++) {
+    const auto& row = csv.rows[z];
+    lua_createtable(L, row.fields.size(), 1);
+    for (size_t y = 0; y < row.fields.size(); y++) {
+      lua_pushlstring(L, row.fields[y].data(), row.fields[y].size());
+      lua_rawseti(L, -2, static_cast<lua_Integer>(y + 1));
+    }
+    lua_pushinteger(L, static_cast<lua_Integer>(row.line));
+    lua_setfield(L, -2, "line");
+    lua_rawseti(L, -2, static_cast<lua_Integer>(z + 1));
+  }
+  if (csv.error.empty()) {
+    lua_pushnil(L);
+  } else {
+    lua_pushlstring(L, csv.error.data(), csv.error.size());
+  }
+  return 2;
 }
 
 int Runtime::setting(lua_State* L) {

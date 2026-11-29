@@ -1,0 +1,28 @@
+name,displayname,model,part,idle,walk,scale_percent,who,offset
+rappy,Rag Rappy,bm_ene_lappy.bml,re3_b_lappy_base.nj,wait_re3_b_base.njm,run_re3_b_base.njm,60,everyone,0
+rappy2,El Rappy,bm_ene_lappy_ap.bml,re3_b_lappy_base.nj,wait_re3_b_base.njm,run_re3_b_base.njm,60,everyone,0
+rappy3,Al Rappy,bm_ene_alrappy_model.bml,re3_al_rappy.nj,wait_re3_b_base.njm,run_re3_b_base.njm,60,everyone,0
+rappy4,Pal Rappy,bm_ene_palrappy_model.bml,re3_pal_lappy.nj,wait_re3_b_base.njm,run_re3_b_base.njm,60,everyone,0
+rappy5,Egg Rappy,bm_ene_lappy_ap_es.bml,re3_s_elappy_base.nj,wait_re3_b_base.njm,run_re3_b_base.njm,60,everyone,0
+rappy6,Hallo Rappy,bm_ene_lappy_ap_hw.bml,re3_s_hlappy_base.nj,wait_re3_b_base.njm,run_re3_b_base.njm,60,everyone,0
+rappy7,Saint Rappy,bm_ene_lappy_ap_xs.bml,re3_s_slappy_base.nj,wait_re3_b_base.njm,run_re3_b_base.njm,60,everyone,0
+rappy8,Toy Rappy,bm_ene_toyrappy_model.bml,re3_s_tlappy_base.nj,wait_re3_b_base.njm,run_re3_b_base.njm,60,everyone,0
+rappy9,Love Rappy,bm_ene_lappy_ap.bml,re3_s_lappy_base.nj,wait_re3_b_base.njm,run_re3_b_base.njm,60,everyone,0
+booma,Booma,bm_ene_booma.bml,re8_b_beast_wola_body.nj,stund_bm1_s_wala_body.njm,run_bm1_s_wala_body.njm,60,everyone,0
+booma2,Gobooma,bm_ene_gobooma_model.bml,re8_b_srdbeast_wola_body.nj,stund_bm1_s_wala_body.njm,run_bm1_s_wala_body.njm,60,everyone,0
+booma3,Gigobooma,bm_ene_gigobooma.bml,re8_b_rdbeast_wola_body.nj,stund_bm1_s_wala_body.njm,run_bm1_s_wala_body.njm,60,everyone,0
+hildebear,Hildebear,bm_ene_bm2_moja.bml,bm2c_s_moj_body.nj,cstand_bm2c_s_moj_body.njm,cwalk_bm2c_s_moj_body.njm,60,everyone,0
+hildebear2,Hildeblue,bm_ene_bm2_moja.bml,bm2w_s_moj_body.nj,cstand_bm2c_s_moj_body.njm,cwalk_bm2c_s_moj_body.njm,60,everyone,0
+hildebear3,Hildelt,bm_ene_bm2_moja_a.bml,bm2f_s_moj_body.nj,cstand_bm2c_s_moj_body.njm,cwalk_bm2c_s_moj_body.njm,60,everyone,0
+wolf,Savage Wolf,bm_ene_savagewolf_model.bml,bm5_savage_wolf.nj,wait_bm5_s_kem_body.njm,run_bm5_s_kem_body.njm,60,everyone,0
+wolf2,Barbarous Wolf,bm_ene_barbarouswolf_model.bml,bm5_barbarous_wolf.nj,wait_bm5_s_kem_body.njm,run_bm5_s_kem_body.njm,60,everyone,0
+robot,Gillchic,bm_ene_gillchic_model.bml,me2_gillchic.nj,wait01_me2_me2.njm,walk01_me2_me2.njm,60,everyone,0
+robot2,Dubchic,bm_ene_dubchic_model.bml,me2_dubchic.nj,wait01_me2_me2.njm,walk01_me2_me2.njm,60,everyone,0
+slime,Pofuilly Slime,bm4_ps_ma_body.bml,bm4_ps_ma_body.nj,wait_bm4_ps_ma_body.njm,wait2_bm4_ps_ma_body.njm,60,everyone,0
+slime2,Pouilly Slime,bm4_ps_ma_body.bml,bm4_ps_mar_body.nj,wait_bm4_ps_ma_body.njm,wait2_bm4_ps_ma_body.njm,60,everyone,0
+chaosbringer,Chaos Bringer,bm_ene_chaosbringer_model.bml,bm8_chaosbringer.nj,wait_bm8_s_kb_body.njm,run_bm8_s_kb_body.njm,50,everyone,0
+chaossorcerer,Chaos Sorcerer,bm_ene_chaossorcerer_model.bml,re4_chaossorcerer.nj,wait_re4_b_body.njm,attack2_re4_b_body.njm,40,everyone,15
+nanodragon,Nano Dragon,bm_ene_nanodrago.bml,bm6_s_drc_body.nj,wait_bm6_s_drc_body.njm,fly_bm6_s_drc_body.njm,20,everyone,0
+darkbelra,Dark Belra,bm_ene_darkbelra_model.bml,re7_darkbelra.nj,wait_re7_b_body.njm,walk_re7_b_body.njm,40,everyone,0
+gibbon,Ul Gibbon,bm_ene_bm5_gibon_u.bml,gibon.nj,wait_gibon.njm,run_gibon.njm,100,everyone,1
+gibbon2,Zol Gibbon,bm_ene_bm5_gibon_u.bml,gibonb_gibon.nj,wait_gibon.njm,run_gibon.njm,60,everyone,0

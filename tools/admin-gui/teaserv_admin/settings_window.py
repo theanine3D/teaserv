@@ -762,8 +762,10 @@ class LobbyMediaPanel(Panel):
              "files. Original GameCube and Dolphin clients take at most 0x3800 compressed and 0x36FFF decompressed "
              "bytes per file; Caelum takes up to 0x7BF0 and 16 MiB. Larger files reach Caelum players only, unless "
              "the entry has an original-client file. Chosen files are copied into the banners folder when you save; "
-             "removing an entry leaves its file there. Saved changes apply after \"Apply now\" (or a restart), for "
-             "players who log in after that.")
+             "removing an entry leaves its file there. Save writes the changes. While the server is running, an "
+             "\"Apply now (no restart)\" button then appears at the bottom of the window and makes the server read "
+             "config.json again; otherwise the server uses them when it next starts. Players see the new media when "
+             "they log in after that.")
 
     def __init__(self, window, parent):
         super().__init__(window, parent)
@@ -1437,7 +1439,7 @@ class SettingsWindow(tk.Toplevel):
                 self.config_root = root
             except jsonc.JsoncError as e:
                 problem = ("config.json has a mistake, so its settings cannot be shown: %s. Fix it in a text editor "
-                           "(\"Other settings\" has a button for that)." % e)
+                           "(\"Open config.json in a text editor\" on the \"Other settings\" page)." % e)
         for panel in self.panels:
             panel.load()
         self.set_status(problem, error=bool(problem))

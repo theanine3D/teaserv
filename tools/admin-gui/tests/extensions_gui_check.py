@@ -137,6 +137,19 @@ class Check:
         self.check("all off at first", all(panel.tree.set(i, "on") == "" for i in ids))
         self.shot(settings, "extensions-1-list")
 
+        # The list has its own scrollbar; the wheel over it scrolls the list, not the page
+        first, last = panel.tree.yview()
+        self.check("list has a scrollbar", panel.tree_bar.winfo_ismapped() and last < 1.0, (first, last))
+        page_before = panel.scroll.canvas.yview()
+        panel.tree.event_generate("<MouseWheel>", delta=-120)
+        settings.update()
+        self.check("wheel scrolls the list", panel.tree.yview()[0] > first, panel.tree.yview())
+        self.check("wheel over the list leaves the page", panel.scroll.canvas.yview() == page_before)
+        panel.tree.yview_moveto(1.0)
+        settings.update()
+        self.shot(settings, "extensions-1-list-scrolled")
+        panel.tree.yview_moveto(0)
+
         # Turn on the host and two packages (permission question answered yes)
         panel.enabled_var.set(True)
         panel.touch_host()

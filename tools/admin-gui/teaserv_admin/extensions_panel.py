@@ -87,8 +87,11 @@ class ExtensionsPanel(Panel):
     title = "Extensions"
     intro = ("Lua extensions add commands and events to the server (system/extensions; see docs/EXTENSIONS.md). An "
              "extension runs only when it is turned on here and the server allows the permissions it asks for. Each "
-             "extension's settings are listed with it. Saved changes apply after \"Apply now\" (the server reads "
-             "config.json again and reloads the extensions) or a restart.")
+             "extension's settings are listed with it. Nothing on this page changes the server until you press Save "
+             "(\"Add from a folder...\" and \"Add from a ZIP file...\" copy the package at once, turned off). While the "
+             "server is running, Save then shows an \"Apply now (no restart)\" button at the bottom of the window: it "
+             "makes the server read config.json again and reload the extensions. Otherwise the changes apply when the "
+             "server next starts.")
 
     def __init__(self, window, parent):
         super().__init__(window, parent)
@@ -131,12 +134,21 @@ class ExtensionsPanel(Panel):
         ttk.Button(buttons, text="Look again", command=self.rescan).pack(side="left", padx=6)
 
         columns = ("on", "name", "id", "version", "status")
-        self.tree = ttk.Treeview(self.body, columns=columns, show="headings", height=8, selectmode="browse")
+        table = ttk.Frame(self.body)
+        table.pack(fill="x", anchor="w")
+        self.tree = ttk.Treeview(table, columns=columns, show="headings", height=8, selectmode="browse")
         for column, heading, width in (("on", "Runs", 50), ("name", "Extension", 200), ("id", "Folder", 150),
                                        ("version", "Version", 70), ("status", "Status", 260)):
             self.tree.heading(column, text=heading)
             self.tree.column(column, width=width, anchor="w", stretch=column == "status")
-        self.tree.pack(fill="x", anchor="w")
+        self.tree_bar = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=self.tree_bar.set)
+        self.tree_bar.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="x", expand=True)
+        # The wheel over the list scrolls the list, not the whole page (the page binds the wheel for all widgets)
+        self.tree.bind("<MouseWheel>", lambda e: self.scroll_tree(-1 if e.delta > 0 else 1))
+        self.tree.bind("<Button-4>", lambda e: self.scroll_tree(-1))
+        self.tree.bind("<Button-5>", lambda e: self.scroll_tree(1))
         self.tree.bind("<<TreeviewSelect>>", lambda e: self.show_selected())
         self.error = ttk.Label(self.body, text="", style="Error.TLabel", wraplength=WRAP, justify="left")
         self.error.pack(anchor="w", pady=(4, 0))
@@ -152,6 +164,10 @@ class ExtensionsPanel(Panel):
         self.host_touched = False
         self.available = False
         self.loading = False
+
+    def scroll_tree(self, step):
+        self.tree.yview_scroll(step, "units")
+        return "break"
 
     # ----- paths
 
@@ -260,7 +276,7 @@ class ExtensionsPanel(Panel):
         state["frame"] = frame
         if package is None or package.error:
             text = ("This extension is turned on in config.json, but its folder is missing. Remove it from the list "
-                    "(the button below), or put the folder back." if package is None else
+                    "(\"Remove...\" below, then Save), or put the folder back and use \"Look again\"." if package is None else
                     "This package cannot be used: %s. Fix or replace its files, then use \"Look again\"." %
                     package.error)
             ttk.Label(frame, text=text, style="Warn.TLabel", wraplength=WRAP, justify="left").pack(anchor="w")

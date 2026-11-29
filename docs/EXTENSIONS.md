@@ -90,9 +90,18 @@ end)
 Types are strict `boolean`, `integer` (exact signed 64-bit), and `string`. There is no coercion of strings, floats, or numbers to another type; JSON null, arrays, and objects are not setting values. Optional `default` must match the type and bounds even when overridden. `required: true` requires either an override or a default. An omitted optional value without a default returns nil; an undeclared name is a script error. False, zero, and empty strings remain valid explicit values.
 
 A package can also ship text data files, such as a list of choices that is easier to edit than a setting: list them in
-the manifest as `"data_files": ["pets.txt"]` and read them with `extensions.package_text("pets.txt")`. Names are 1..64
-characters of lowercase ASCII letters, digits, `_`, `-` and `.`, end in `.txt`, contain no folders and do not start with
-a dot; at most 16 files, 64 KiB each and 256 KiB together, without NUL bytes. The files are read when the package is
+the manifest as `"data_files": ["pets.csv"]` and read them with `extensions.package_text("pets.csv")`. Names are 1..64
+characters of lowercase ASCII letters, digits, `_`, `-` and `.`, end in `.txt` or `.csv`, contain no folders and do not
+start with a dot; at most 16 files, 64 KiB each and 256 KiB together, without NUL bytes.
+
+`extensions.csv_rows(text)` splits CSV text (such as a `.csv` data file saved from a spreadsheet) into rows in the host,
+so a script need not parse it byte by byte within its instruction budget. It returns a list of rows, each a list of
+cell strings with a `line` field (the line the row starts on, for messages), and then nil or an error message. It
+follows RFC 4180 as spreadsheets write it: comma separator, quoted cells that may hold commas, doubled quotes (`""`)
+and line breaks, CRLF/LF/CR line ends, and a leading UTF-8 byte order mark is ignored. Empty lines are left out; cells
+are not trimmed. A quoted cell that is never closed stops parsing at its row (the rows before it are returned with the
+message `line N: a quoted field is not closed`); at most 4096 rows of 64 cells and 64 KiB of text. Headers, comment
+rows and column meanings are up to the script; the `pets` package shows one way. The files are read when the package is
 staged, so `extensions reload` picks up an edit; a listed file that is missing, too large or outside the package folder
 fails staging and keeps the active set. Scripts still have no filesystem access.
 
@@ -189,6 +198,7 @@ Command options may also declare `help = "A short description"`. Help is optiona
 | `extensions.setting(name)` | Read a declared, validated package setting as a boolean, integer, string, or nil. Available during initialization and callbacks without a grant. |
 | `extensions.has_permission(level)` | Whether the player of this callback holds a permission level (`everyone`, `announce`, `debug`, `moderator`, `admin`, `root`, `change-event`, the levels of command permissions), for example to offer some choices to moderators only. false for a departed or unauthorized player; needs a player context, no grant. |
 | `extensions.package_text(name)` | Read one of the package's own data files (manifest `data_files`) as a string, or nil for a name the manifest does not list. Available during initialization and callbacks without a grant; shares the API budget. |
+| `extensions.csv_rows(text)` | Split CSV text into rows (`{{line = n, "cell", ...}, ...}`) and an error message or nil; see "Per-package settings". No grant; one call of the API budget; at most 64 KiB of text. |
 | `extensions.command(name, options, handler)` | Register a command during initialization. Up to 32 commands per package. |
 | `extensions.on(event, handler)` | Register a supported event. Player/session/join-readiness handlers receive `(ctx, event_name)`, with nil parsed arguments; package lifecycle, primary-game and quest observation handlers receive one metadata table as described below. Requires `events`; up to 32 handlers total per package. |
 | `extensions.reply(text)` | Send plain text to the invoking player, using `chat.reply`. |
@@ -541,6 +551,14 @@ Append it to your existing `Extensions.Packages` and use `reload config`, `exten
 ### Messaging limits
 
 Text input is limited to 512 bytes per operation and 4096 bytes per callback. Delivery is conservatively truncated to 200 UTF-8 bytes without splitting a valid character, to stay within legacy encoded-text limits, including UTF-16 clients. Keep messages short. Protocol control characters are stripped except newlines; Newserv formatting metacharacters are escaped so `$`, `#`, and `%` remain literal text. Color/control-code formatting is not an extension feature. A whisper command example uses `$extid` to discover the current session ID. The included `chat-tools` commands are `shout`, `whisper`, `extid`, `remind`, `repeatremind`, and `extvisits`; only `extvisits` requires the `announce` user permission.
+
+Teaserv word-wraps every text message (command `B0`: extension replies, broadcasts, whispers and announcements, and
+the server's own messages and `$ann`/`announce`) for Episode 3 clients. The client draws this text in a window 247
+units wide with a proportional font and breaks lines at whatever character reaches the edge, so it splits words.
+Teaserv inserts line breaks between words using the client's own glyph widths (read from the game's font table:
+space 9, letters 6-15, full-width characters 18), ignoring colour codes and language markers, and keeping the
+newlines in the text. A word longer than a line is broken where the client would break it. Scripts need not wrap
+text themselves; about five lines are visible at once. Other game versions are not changed.
 
 ## Storage and limits
 

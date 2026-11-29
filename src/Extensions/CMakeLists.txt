@@ -1,6 +1,6 @@
 find_package(Lua 5.4 EXACT REQUIRED)
 
-add_library(teaserv-extension-runtime STATIC Runtime.cc Scene.cc NativeMediaFormat.cc CommandArguments.cc CommandCatalog.cc Settings.cc LobbyView.cc GameLifecycle.cc Clock.cc PlayerData.cc CaelumScenes.cc)
+add_library(teaserv-extension-runtime STATIC Runtime.cc Scene.cc NativeMediaFormat.cc CommandArguments.cc CommandCatalog.cc Settings.cc LobbyView.cc GameLifecycle.cc Clock.cc PlayerData.cc CaelumScenes.cc Csv.cc)
 target_include_directories(teaserv-extension-runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(teaserv-extension-runtime PRIVATE ${LUA_INCLUDE_DIR})
 target_link_libraries(teaserv-extension-runtime PUBLIC ${LUA_LIBRARIES})

@@ -1,5 +1,7 @@
 #include <phosg/UnitTest.hh>
 
+#include <algorithm>
+
 #include "QuestScript.hh"
 #include "RareItemSet.hh"
 #include "Episode3/LobbyMedia.hh"
@@ -102,6 +104,47 @@ void run_static_tests() {
   }
   expect(is_unsafe_filename_char('\\') && is_unsafe_filename_char(':') && is_unsafe_filename_char('/'));
   expect(!is_unsafe_filename_char('.') && !is_unsafe_filename_char(' ') && !is_unsafe_filename_char('\xC3'));
+
+  phosg::log_info_f("-- Episode 3 text message word wrap");
+  {
+    // The in-game example: the client drew "Your rappy3 follows you / now (Caelum players ca / n see it)."
+    expect_eq(244, ep3_text_width("Your rappy3 follows you"));
+    expect_eq(237, ep3_text_width("now (Caelum players ca"));
+    expect_eq(248, ep3_text_width("now (Caelum players can")); // one unit too wide: "can" moves down whole
+    expect_eq("Your rappy3 follows you\nnow (Caelum players\ncan see it).",
+        word_wrap_ep3_text("Your rappy3 follows you now (Caelum players can see it)."));
+    expect_eq("Short text stays.", word_wrap_ep3_text("Short text stays."));
+    expect_eq("", word_wrap_ep3_text(""));
+    // Every wrapped line fits; nothing but the replaced spaces is lost
+    std::string long_text = "The concert starts in the concert lobby in five minutes. Bring your friends, and "
+                            "remember that only Caelum players can see the performer and hear the song.";
+    std::string wrapped = word_wrap_ep3_text(long_text);
+    for (const auto& line : phosg::split(wrapped, '\n')) {
+      expect(ep3_text_width(line) <= EP3_TEXT_MESSAGE_LINE_WIDTH);
+      expect(line.empty() || (line.front() != ' ' && line.back() != ' '));
+    }
+    std::string rejoined = wrapped;
+    std::replace(rejoined.begin(), rejoined.end(), '\n', ' ');
+    expect_eq(long_text, rejoined);
+    // Existing line breaks stay, and each line is wrapped on its own
+    expect_eq("First line\nsecond", word_wrap_ep3_text("First line\nsecond"));
+    // Colour codes and language markers take no width and stay attached to their word
+    std::string colored = "\tEYour rappy3 \tC6follows\tC7 you now (Caelum players can see it).";
+    expect_eq(ep3_text_width("Your rappy3 follows you"), ep3_text_width("\tEYour rappy3 \tC6follows\tC7 you"));
+    expect_eq("\tEYour rappy3 \tC6follows\tC7 you\nnow (Caelum players\ncan see it).", word_wrap_ep3_text(colored));
+    // A word longer than a line is broken where the client would break it (as many glyphs as fit)
+    std::string word(30, 'm'); // 14 units each: 17 fit in 247
+    expect_eq(std::string(17, 'm') + "\n" + std::string(13, 'm'), word_wrap_ep3_text(word));
+    expect_eq("ab\n" + std::string(17, 'm') + "\n" + std::string(13, 'm'), word_wrap_ep3_text("ab " + word));
+    // Latin-1 uses the client's table; other characters (sent as Shift-JIS) count 18
+    expect_eq(12, ep3_text_width("\xC3\xA9")); // e-acute
+    expect_eq(18, ep3_text_width("\xE3\x81\x82")); // hiragana a
+    std::string kana;
+    for (size_t z = 0; z < 20; z++) {
+      kana += (z == 10) ? " " : "\xE3\x81\x82";
+    }
+    expect_eq(std::string(kana).replace(30, 1, "\n"), word_wrap_ep3_text(kana)); // 10 x 18 = 180 per word
+  }
 
   phosg::log_info_f("-- Per-address connection limits");
   {

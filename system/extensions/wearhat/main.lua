@@ -4,14 +4,31 @@
 -- choice is remembered for your account and put back in every lobby you
 -- enter, until $wearhat off. The server removes it when you leave a lobby.
 --
--- The hats are listed in hats.txt (this folder; see the comments there): one
--- line per hat with its BML, the model in it, how it sits, and who may wear it
--- (everyone, moderators or admins). Edit it and run "extensions reload".
+-- The hats are listed in hats.csv (this folder), a spreadsheet file: open it
+-- in Excel, LibreOffice Calc or Google Sheets, edit, and save it as CSV
+-- (UTF-8, comma separated). Then run "extensions reload". The first row names
+-- the columns, in any order (names in any case):
+--   name           what players type ($wearhat <name>); required
+--   displayname    the hat's name in messages ("Top Hat"); empty = name.
+--                  At most 32 bytes. The hat list shows "Top Hat (tophat)"
+--                  so players still see what to type.
+--   model          the BML file (disc or server modpack); required
+--   part           the model inside the BML; empty = its first model
+--   height         units above the head bone (about 13.8 above the feet);
+--                  empty = 1.5
+--   scale_percent  size in percent (column "scale" also works); empty = 100
+--   tilt           degrees around the sideways axis (rot_x); empty = 0
+--   who            everyone, moderator or admin; empty = everyone
+-- One hat per row. Empty rows and rows whose first cell starts with # are
+-- skipped; a "-" cell counts as empty. The hat stays level and faces the way
+-- the player faces: model it standing upright with its front toward +Z. A bad
+-- row is reported in the server log with its line number and skipped.
 --
 -- Settings:
---   choices  more hats without editing hats.txt: "name:model.bml:part:height:
---            scale_percent:tilt:who" entries separated by commas (empty fields
---            allowed, "crown:crown.bml:::::admin"). hats.txt wins a name
+--   choices  more hats without editing hats.csv: "name:model.bml:part:height:
+--            scale_percent:tilt:who:displayname" entries separated by commas
+--            (empty fields allowed, trailing ones may be left out:
+--            "crown:crown.bml:::::admin:Royal Crown"). hats.csv wins a name
 --            listed in both.
 
 local function split(text, sep)   -- the sandbox has no string.find or patterns
@@ -32,21 +49,6 @@ local function trim(text)
   return string.sub(text, first, last)
 end
 
--- The words of a line, split at spaces, tabs (and a Windows line end's CR).
-local function words(line)
-  local out, word = {}, ""
-  for i = 1, #line do
-    local b = string.byte(line, i)
-    if b <= 32 then
-      if word ~= "" then out[#out + 1] = word; word = "" end
-    else
-      word = word .. string.sub(line, i, i)
-    end
-  end
-  if word ~= "" then out[#out + 1] = word end
-  return out
-end
-
 -- Who may wear a hat: the word in the list -> the permission level checked.
 local WHO = {[""] = "everyone", everyone = "everyone", moderator = "moderator", moderators = "moderator",
              admin = "admin", admins = "admin"}
@@ -55,49 +57,89 @@ local WHO_TEXT = {moderator = "moderators", admin = "admins"}
 local hats, names = {}, {}
 local problems = {}   -- logged at package_load: initialization cannot log
 
--- f: name, model, part, height, scale, tilt, who ("" = not given)
+-- f: name, model, part, height, scale, tilt, who, displayname ("" = not given)
 local function add(f, where)
   local name = string.lower(f[1] or "")
   local height = (f[4] or "") == "" and 1.5 or tonumber(f[4])
   local scale = (f[5] or "") == "" and 100 or tonumber(f[5])
   local tilt = (f[6] or "") == "" and 0 or tonumber(f[6])
   local who = WHO[string.lower(f[7] or "")]
+  local display = f[8] or ""
+  if display == "" then display = name end
   if name == "" or (f[2] or "") == "" or not height or not scale or scale <= 0 or not tilt then
     problems[#problems + 1] = "Hat ignored (" .. where .. "): needs a name, a model and numbers for height, scale and tilt"
   elseif not who then
     problems[#problems + 1] = "Hat ignored (" .. where .. "): who must be everyone, moderator or admin"
+  elseif #display > 32 then
+    problems[#problems + 1] = "Hat ignored (" .. where .. "): displayname is longer than 32 bytes"
   elseif name == "off" then
     problems[#problems + 1] = "Hat ignored (" .. where .. "): \"off\" cannot be a hat's name"
   elseif hats[name] then
     problems[#problems + 1] = "Hat " .. name .. " is listed twice (" .. where .. "); the first is used"
   else
-    hats[name] = {model = f[2], part = f[3] or "", height = height, scale = scale / 100, tilt = tilt, who = who}
+    hats[name] = {model = f[2], part = f[3] or "", height = height, scale = scale / 100, tilt = tilt, who = who,
+                  display = display}
     names[#names + 1] = name
   end
 end
 
--- hats.txt: "name model part height scale tilt who" per line, "-" for a field left out, "#" starts a comment.
-local list = extensions.package_text("hats.txt") or ""
-local number = 0
-for _, line in ipairs(split(list, "\n")) do
-  number = number + 1
-  local hash = 0
-  for i = 1, #line do if hash == 0 and string.sub(line, i, i) == "#" then hash = i end end
-  if hash > 0 then line = string.sub(line, 1, hash - 1) end
-  local f = words(line)
-  if #f > 0 then
-    if #f > 7 then
-      problems[#problems + 1] = "hats.txt line " .. number .. ": more than 7 fields; the rest is ignored"
+-- hats.csv: a header row naming the columns, then one hat per row (the server splits the CSV: extensions.csv_rows).
+local COLUMNS = {name = 1, model = 2, part = 3, height = 4, scale_percent = 5, scale = 5, tilt = 6, who = 7,
+                 displayname = 8}
+local rows, csv_error = extensions.csv_rows(extensions.package_text("hats.csv") or "")
+if csv_error then
+  problems[#problems + 1] = "hats.csv " .. csv_error .. "; the rows after it are ignored"
+end
+local function skipped(row)   -- an empty row, or a comment row (first cell starts with #)
+  local first = trim(row[1] or "")
+  if string.sub(first, 1, 1) == "#" then return true end
+  for i = 1, #row do if trim(row[i]) ~= "" then return false end end
+  return true
+end
+local where_in_row = nil   -- column number -> field number of add()
+local header_width = 0
+for _, row in ipairs(rows) do
+  if not skipped(row) then
+    if not where_in_row then
+      where_in_row = {}
+      header_width = #row
+      local seen = {}
+      for i = 1, #row do
+        local column = string.lower(trim(row[i]))
+        local field = COLUMNS[column]
+        if field and not seen[field] then
+          where_in_row[i] = field
+          seen[field] = true
+        elseif column ~= "" then
+          problems[#problems + 1] = "hats.csv line " .. row.line .. ": column \"" .. column .. "\" is unknown or repeated; it is ignored"
+        end
+      end
+      if not seen[1] or not seen[2] then
+        problems[#problems + 1] = "hats.csv line " .. row.line .. ": the first row must name the columns, at least name and model"
+        where_in_row = {}
+        break
+      end
+    else
+      local f = {"", "", "", "", "", "", "", ""}
+      for i = 1, #row do
+        local value = trim(row[i])
+        if value == "-" then value = "" end
+        if where_in_row[i] then
+          f[where_in_row[i]] = value
+        elseif value ~= "" and i > header_width then
+          problems[#problems + 1] = "hats.csv line " .. row.line .. ": more cells than columns; the rest is ignored"
+          break
+        end
+      end
+      add(f, "hats.csv line " .. row.line)
     end
-    for i = 1, 7 do if f[i] == "-" or f[i] == nil then f[i] = "" end end
-    add(f, "hats.txt line " .. number)
   end
 end
 
 for _, entry in ipairs(split(extensions.setting("choices"), ",")) do
   if trim(entry) ~= "" then
     local f = split(entry, ":")
-    for i = 1, 7 do f[i] = trim(f[i] or "") end
+    for i = 1, 8 do f[i] = trim(f[i] or "") end
     add(f, "setting choices: " .. entry)
   end
 end
@@ -107,12 +149,18 @@ local function rights()
   return {everyone = true, moderator = extensions.has_permission("moderator"), admin = extensions.has_permission("admin")}
 end
 
--- The hats this player may wear; staff see which ones are restricted.
+-- The hats this player may wear, by display name with what to type after it ("Top Hat (tophat)"); staff see which
+-- ones are restricted ("Royal Crown (crown, admins)").
 local function offered(can)
   local out = {}
   for _, name in ipairs(names) do
-    local who = hats[name].who
-    if can[who] then out[#out + 1] = WHO_TEXT[who] and (name .. " (" .. WHO_TEXT[who] .. ")") or name end
+    local h = hats[name]
+    if can[h.who] then
+      local notes = {}
+      if h.display ~= name then notes[#notes + 1] = name end
+      if WHO_TEXT[h.who] then notes[#notes + 1] = WHO_TEXT[h.who] end
+      out[#out + 1] = #notes > 0 and (h.display .. " (" .. table.concat(notes, ", ") .. ")") or h.display
+    end
   end
   return out
 end
@@ -129,6 +177,33 @@ local function wear(ctx, name)
   if h.part ~= "" then spec.model_part = h.part end
   if h.tilt ~= 0 then spec.rot_x = h.tilt end
   return extensions.caelum_object(here.lobby_number, key(ctx), spec)
+end
+
+-- The server cuts a message after 200 bytes, so a long list goes out as several messages, split between names.
+-- suffix is "" or starts with ". " (". Use: ..."); a list that fits stays one message.
+local MESSAGE_BYTES = 200
+local function reply_list(prefix, items, suffix)
+  local whole = prefix .. table.concat(items, ", ") .. suffix
+  if #whole <= MESSAGE_BYTES then
+    extensions.reply(whole)
+    return
+  end
+  local line, empty = prefix, true
+  for _, item in ipairs(items) do
+    if not empty and #line + 2 + #item + 1 > MESSAGE_BYTES then
+      extensions.reply(line .. ",")
+      line = item
+    else
+      line = line .. (empty and "" or ", ") .. item
+    end
+    empty = false
+  end
+  if #line + #suffix > MESSAGE_BYTES then
+    extensions.reply(line .. ".")
+    extensions.reply(string.sub(suffix, 3))
+  else
+    extensions.reply(line .. suffix)
+  end
 end
 
 extensions.on("package_load", function()
@@ -163,23 +238,23 @@ extensions.command("wearhat", {cooldown_ms = 3000, help = "wearhat <name> | wear
       if #list == 0 then
         extensions.reply("No hats are set up on this server.")
       else
-        extensions.reply("Hats: " .. table.concat(list, ", ") .. ". Use: wearhat <name>, wearhat off")
+        reply_list("Hats: ", list, ". Use: wearhat <name>, wearhat off")
       end
       return
     end
     local h = hats[choice]
     if not h then
-      extensions.reply("No hat named " .. choice .. ". Hats: " .. table.concat(list, ", "))
+      reply_list("No hat named " .. choice .. ". Hats: ", list, "")
       return
     end
     if not can[h.who] then
-      extensions.reply("The " .. choice .. " is for " .. WHO_TEXT[h.who] .. " only.")
+      extensions.reply("The " .. h.display .. " is for " .. WHO_TEXT[h.who] .. " only.")
       return
     end
     local ok, reason = wear(ctx, choice)
     if ok then
       if ctx.player_key then extensions.player_set(ctx.player_key, "hat", choice) end
-      extensions.reply("You are wearing the " .. choice .. " (Caelum players can see it).")
+      extensions.reply("You are wearing the " .. h.display .. ".")
     elseif reason == "not_in_lobby" then
       extensions.reply("Hats can only be worn in a lobby.")
     elseif reason == "lobby_full" then

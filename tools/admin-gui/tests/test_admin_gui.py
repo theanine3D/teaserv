@@ -117,6 +117,28 @@ class JsoncTest(unittest.TestCase):
         self.assertEqual(len(changed), len(text) - len(value["ServerName"]) + 1)
 
 
+class ButtonNamesTest(unittest.TestCase):
+    def test_texts_name_only_existing_controls(self):
+        """A text that tells the admin to use a button ("press \"Refresh\"") must name a button, page or label that
+        exists, with its exact text. (The Extensions page once pointed to an "Apply now" button by a shorter name.)"""
+        import re
+        folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "teaserv_admin")
+        sources = {}
+        for name in os.listdir(folder):
+            if name.endswith(".py"):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    sources[name] = f.read()
+        everything = "\n".join(sources.values())
+        known = set(re.findall(r'text="([^"]+)"', everything))  # buttons, check boxes and labels
+        known |= set(re.findall(r'title = "([^"]+)"', everything))  # pages
+        known |= set(re.findall(r'\("[a-z_]+", "([^"]+)", "', everything))  # Admin program fields (key, label, kind)
+        known |= {title for title, _, _ in schema.TOPICS} | {field.label for field in schema.all_fields()}
+        known |= {"Server keys", "Copy Key Line"}  # Caelum Modkit names, explained where they are used
+        for name, text in sources.items():
+            for quoted in re.findall(r'\\"([A-Z][^"\\]{2,60})\\"', text):
+                self.assertIn(quoted, known, "%s names a control that does not exist: %s" % (name, quoted))
+
+
 class SchemaTest(unittest.TestCase):
     def field(self, name):
         return [f for f in schema.all_fields() if f.name == name][0]

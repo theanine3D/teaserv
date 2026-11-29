@@ -19,6 +19,7 @@
 #include "Clock.hh"
 #include "PlayerData.hh"
 #include "CaelumScenes.hh"
+#include "Csv.hh"
 
 #include <variant>
 
@@ -312,6 +313,8 @@ private:
   int register_migration(lua_State* L);
   int setting(lua_State* L);
   int package_text(lua_State* L);
+  int csv_rows(lua_State* L);
+  CsvResult current_csv; // csv_rows result, owned here while its Lua tables are built (allocation errors longjmp)
   int has_permission(lua_State* L);
   int lobby(lua_State* L);
   int command_list(lua_State* L);

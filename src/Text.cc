@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <phosg/Filesystem.hh>
+#include <algorithm>
 #include <phosg/Strings.hh>
 #include <vector>
 
@@ -518,6 +519,193 @@ bool is_safe_filename_component(std::string_view name) {
     }
   }
   return true;
+}
+
+namespace {
+
+// GAME_CHAR_WIDTH_CLASS (PsoV3.dol, PAL, 0x80446EE8; u32[0xBF], low byte): advance widths of glyphs 0x21..0xDF.
+// Bytes 0x21..0x7E are glyphs 0x21..0x7E; Latin-1 bytes 0xA0..0xFF are glyphs 0x80..0xDF (byte - 0x20).
+// Dumped by temp/teaserv_wordwrap/dump_widths.py in the Caelum workspace.
+constexpr uint8_t EP3_GLYPH_WIDTHS[0xBF] = {
+    7, 9, 13, 11, 15, 14, 7, 8, 8, 11, 11, 7, 11, 7, 11, 12,
+    12, 12, 12, 12, 12, 12, 12, 12, 12, 7, 7, 9, 11, 9, 10, 15,
+    13, 12, 13, 12, 11, 11, 13, 12, 8, 11, 12, 11, 15, 12, 13, 11,
+    13, 12, 11, 13, 12, 13, 15, 12, 13, 11, 8, 11, 8, 8, 9, 8,
+    12, 11, 12, 11, 12, 10, 12, 11, 6, 9, 11, 6, 14, 11, 12, 11,
+    11, 9, 11, 10, 11, 12, 15, 11, 11, 11, 9, 8, 9, 9, 9, 12,
+    7, 10, 13, 10, 10, 7, 10, 8, 17, 9, 12, 11, 9, 17, 9, 7,
+    11, 8, 8, 8, 11, 11, 8, 7, 6, 9, 12, 13, 13, 13, 10, 13,
+    13, 13, 13, 13, 13, 17, 13, 11, 11, 11, 11, 8, 8, 8, 8, 12,
+    12, 13, 13, 13, 13, 13, 11, 13, 12, 12, 12, 12, 15, 11, 10, 12,
+    12, 12, 12, 12, 12, 17, 12, 12, 12, 12, 12, 6, 6, 6, 6, 11,
+    11, 12, 12, 12, 12, 12, 11, 12, 11, 11, 11, 11, 11, 11, 11};
+
+constexpr size_t EP3_SPACE_WIDTH = 9;
+constexpr size_t EP3_FULL_WIDTH = 18; // Shift-JIS two-byte characters and \t symbol glyphs
+
+size_t ep3_codepoint_width(uint32_t cp) {
+  if (cp == ' ') {
+    return EP3_SPACE_WIDTH;
+  }
+  if (cp >= 0x21 && cp <= 0x7E) {
+    return EP3_GLYPH_WIDTHS[cp - 0x21];
+  }
+  if (cp >= 0xA0 && cp <= 0xFF) {
+    return EP3_GLYPH_WIDTHS[cp - 0x20 - 0x21];
+  }
+  if (cp < 0xA0) {
+    return 9; // control characters and C1 codes are drawn with the default width
+  }
+  return EP3_FULL_WIDTH; // sent as Shift-JIS; never narrower than this, so the estimate errs on the safe side
+}
+
+enum class WrapUnitKind { CHARACTER, SPACE, NEWLINE };
+struct WrapUnit {
+  std::string_view bytes;
+  size_t width;
+  WrapUnitKind kind;
+};
+
+// Splits displayed text into units: one character (with any zero-width escape codes before it), a space, or '\n'.
+// Escape codes follow the client's ParseEscapeCodes (0x800A2068): \tC + 0-9/G/a and \tE/\tJ have no width;
+// \t + B S R I M F X O D u d l r is a full-width symbol; \t + anything else drops the tab.
+std::vector<WrapUnit> ep3_wrap_units(std::string_view text) {
+  std::vector<WrapUnit> units;
+  size_t pending_start = std::string_view::npos; // zero-width codes waiting for the next character
+  auto begin = [&](size_t z) { return pending_start == std::string_view::npos ? z : pending_start; };
+  size_t z = 0;
+  while (z < text.size()) {
+    char ch = text[z];
+    if (ch == '\t') {
+      char next = (z + 1 < text.size()) ? text[z + 1] : '\0';
+      if (next == 'C') {
+        char color = (z + 2 < text.size()) ? text[z + 2] : '\0';
+        bool valid = (color >= '0' && color <= '9') || color == 'G' || color == 'a';
+        if (pending_start == std::string_view::npos) pending_start = z;
+        z += valid ? 3 : 2; // an unknown colour character is drawn as itself
+        continue;
+      }
+      if (next == 'E' || next == 'J') {
+        if (pending_start == std::string_view::npos) pending_start = z;
+        z += 2;
+        continue;
+      }
+      if (next && std::string_view("BSRIMFXODudlr").find(next) != std::string_view::npos) {
+        size_t start = begin(z);
+        units.push_back({text.substr(start, z + 2 - start), EP3_FULL_WIDTH, WrapUnitKind::CHARACTER});
+        pending_start = std::string_view::npos;
+        z += 2;
+        continue;
+      }
+      if (pending_start == std::string_view::npos) pending_start = z;
+      z += 1; // the tab disappears; the next character is drawn normally
+      continue;
+    }
+    // One UTF-8 code point
+    uint8_t lead = static_cast<uint8_t>(ch);
+    size_t length = (lead < 0x80) ? 1 : ((lead >> 5) == 0x06) ? 2 : ((lead >> 4) == 0x0E) ? 3 : ((lead >> 3) == 0x1E) ? 4 : 1;
+    length = std::min(length, text.size() - z);
+    uint32_t cp = lead;
+    if (length > 1) {
+      cp = lead & (0x7F >> length);
+      for (size_t y = 1; y < length; y++) {
+        cp = (cp << 6) | (static_cast<uint8_t>(text[z + y]) & 0x3F);
+      }
+    }
+    size_t start = begin(z);
+    WrapUnitKind kind = (ch == '\n') ? WrapUnitKind::NEWLINE : (ch == ' ') ? WrapUnitKind::SPACE : WrapUnitKind::CHARACTER;
+    if (kind != WrapUnitKind::CHARACTER && start != z) {
+      // Codes before a space or line break stay where they are, as a zero-width character
+      units.push_back({text.substr(start, z - start), 0, WrapUnitKind::CHARACTER});
+      start = z;
+    }
+    units.push_back({text.substr(start, z + length - start), kind == WrapUnitKind::NEWLINE ? 0 : ep3_codepoint_width(cp), kind});
+    pending_start = std::string_view::npos;
+    z += length;
+  }
+  if (pending_start != std::string_view::npos) {
+    units.push_back({text.substr(pending_start), 0, WrapUnitKind::CHARACTER});
+  }
+  return units;
+}
+
+} // namespace
+
+size_t ep3_text_width(std::string_view text) {
+  size_t width = 0, line = 0;
+  for (const auto& unit : ep3_wrap_units(text)) {
+    if (unit.kind == WrapUnitKind::NEWLINE) {
+      width = std::max(width, line);
+      line = 0;
+    } else {
+      line += unit.width;
+    }
+  }
+  return std::max(width, line);
+}
+
+std::string word_wrap_ep3_text(std::string_view text, size_t line_width) {
+  auto units = ep3_wrap_units(text);
+  std::string out;
+  size_t line = 0; // width used on the current output line
+  bool line_has_text = false; // something other than leading spaces is on this line
+  size_t z = 0;
+  while (z < units.size()) {
+    const auto& unit = units[z];
+    if (unit.kind == WrapUnitKind::NEWLINE) {
+      out += unit.bytes;
+      line = 0;
+      line_has_text = false;
+      z++;
+      continue;
+    }
+    // Gather the spaces before the next word, then the word itself
+    size_t spaces_end = z;
+    size_t spaces_width = 0;
+    while (spaces_end < units.size() && units[spaces_end].kind == WrapUnitKind::SPACE) {
+      spaces_width += units[spaces_end].width;
+      spaces_end++;
+    }
+    size_t word_end = spaces_end;
+    size_t word_width = 0;
+    while (word_end < units.size() && units[word_end].kind == WrapUnitKind::CHARACTER) {
+      word_width += units[word_end].width;
+      word_end++;
+    }
+    if (word_end == spaces_end) {
+      // Spaces before a line break or the end: they cannot push anything over, but a long run would itself wrap
+      for (size_t y = z; y < spaces_end; y++) {
+        if (line + units[y].width <= line_width) {
+          out += units[y].bytes;
+          line += units[y].width;
+        }
+      }
+      z = spaces_end;
+      continue;
+    }
+    if (line_has_text && line + spaces_width + word_width > line_width) {
+      // The word does not fit after the spaces: break the line there and drop the spaces
+      out.push_back('\n');
+      line = 0;
+    } else {
+      for (size_t y = z; y < spaces_end; y++) {
+        out += units[y].bytes;
+      }
+      line += spaces_width;
+    }
+    // Place the word; one longer than the rest of an empty line is broken where the client would break it
+    for (size_t y = spaces_end; y < word_end; y++) {
+      if (line > 0 && line + units[y].width > line_width) {
+        out.push_back('\n');
+        line = 0;
+      }
+      out += units[y].bytes;
+      line += units[y].width;
+    }
+    line_has_text = true;
+    z = word_end;
+  }
+  return out;
 }
 
 char marker_for_language(Language language) {

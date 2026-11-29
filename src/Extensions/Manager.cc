@@ -474,7 +474,7 @@ std::deque<std::string> Manager::stage_config(bool activate, const std::string& 
         size_t data_bytes = 0;
         for (const auto& item : data_files.as_list()) {
           if (!item->is_string() || !Runtime::valid_data_file_name(item->as_string())) {
-            throw std::runtime_error("data file names are a-z 0-9 _ - . ending in .txt, without folders");
+            throw std::runtime_error("data file names are a-z 0-9 _ - . ending in .txt or .csv, without folders");
           }
           const auto& name = item->as_string();
           if (package.data_files.count(name)) throw std::runtime_error("data file listed twice: " + name);
