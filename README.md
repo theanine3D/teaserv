@@ -4,6 +4,8 @@ Teaserv is a fork of Newserv created to enable online mod support for decomp/rec
 
 This fork builds `teaserv.exe` on Windows and `teaserv` on other platforms, in both extension build modes. Use that executable name in place of `newserv` in the upstream instructions below. The internal CMake target remains `newserv`.
 
+If you need help with Teaserv-specific features, you can submit an [issue](https://github.com/theanine3D/teaserv/issues), or ask for help on [Discord](https://discord.gg/j58wXpf2Ru).
+
 ## Building Teaserv from source
 
 Use **this Teaserv checkout**, rather than the upstream Newserv repository or its release downloads, for Teaserv features. The upstream instructions below remain useful background, but use the steps in this section for this fork.
