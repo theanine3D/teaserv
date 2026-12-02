@@ -1,0 +1,11 @@
+# Files that run or are parsed on Linux (shell tests, tools, CMake, CI) keep LF line endings in every checkout,
+# including Windows checkouts with core.autocrlf=true. A CRLF "#!/bin/sh" line makes Linux look for "sh\r".
+*.sh            text eol=lf
+*.py            text eol=lf
+*.pyw           text eol=lf
+*.lua           text eol=lf
+*.cmake         text eol=lf
+CMakeLists.txt  text eol=lf
+Dockerfile      text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
