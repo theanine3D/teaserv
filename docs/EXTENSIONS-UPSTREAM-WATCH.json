@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "baseline": "82b8a0ef49c3800103f1648f57febafd338efd41",
+  "baseline": "f2f67a6756cf7c23c4ab75d35f65350aa9a56cd2",
   "surfaces": {
     "CMakeLists.txt": "Build both feature modes; inspect dependencies, tests, and revision generation.",
     "Dockerfile": "Preserve the teaserv executable container entry point.",

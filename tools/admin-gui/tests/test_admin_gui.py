@@ -267,6 +267,12 @@ class LogTest(unittest.TestCase):
         self.assertEqual([text for _, text in filter_lines(lines, 0, "READY")], ["I 1 2026-11-12 10:00:00 - Ready"])
         self.assertEqual(server.split_log_line(lines[0][1]), ("I", "2026-11-12 10:00:00", "Ready"))
 
+    def test_ready_line_with_and_without_logger_prefix(self):
+        self.assertTrue(server.is_ready_line("I 1 2026-11-12 10:00:00 - Ready"))
+        self.assertTrue(server.is_ready_line("I 1 2026-12-02 07:18:50 - [Config] Ready"))
+        self.assertFalse(server.is_ready_line("I 1 2026-12-02 07:18:50 - [Config] Not Ready yet"))
+        self.assertFalse(server.is_ready_line("I 1 2026-12-02 07:18:50 - [Config] Loading configuration"))
+
     def test_exit_code_and_duration(self):
         self.assertEqual(server.format_duration(59), "59 s")
         self.assertEqual(server.format_duration(3700), "1 h 1 min")

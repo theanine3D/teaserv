@@ -38,6 +38,13 @@ STATS_PREFIX = "TEASERV-STATS "
 LOG_LINE = re.compile(r"^([DIWE]) (\d+) (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) - (.*)$")
 LEVEL_ORDER = {"D": 0, "I": 1, "W": 2, "E": 3}
 MAX_LINES = 20000
+# The server's "Ready" log line. Newer phosg builds put the logger's name before the message ("- [Config] Ready").
+READY_LINE = re.compile(r" - (?:\[[^\]\r\n]*\] )?Ready$")
+
+
+def is_ready_line(text):
+    """True for the server's startup "Ready" log line, with or without a logger prefix."""
+    return bool(READY_LINE.search(text))
 
 
 class Line:
@@ -372,7 +379,7 @@ class ServerProcess:
                 continue
             line = self._add(text, "log")
             new_lines.append(line)
-            if self.state == STARTING and text.endswith(" - Ready"):
+            if self.state == STARTING and is_ready_line(text):
                 self.ready_at = time.time()
                 self._set_state(RUNNING)
 
