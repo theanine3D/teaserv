@@ -164,10 +164,13 @@ may still use it). Each pet and hat can be for everyone, for moderators only or 
 the object when the player leaves a lobby; games are skipped. Only Caelum players see them.
 
 - `$pet <name>`: a pet that follows you (`follow`), `side` units to your right and `behind` units behind you. It
-  plays its idle motion while you stand still and its walk motion while it follows you. `$pet off` sends it home;
-  `$pet` lists the pets.
-- `$wearhat <name>`: a hat on the head bone (`bone = "head"`, `upright`). `$wearhat off` takes it off; `$wearhat`
-  lists the hats.
+  plays its idle motion while you stand still and its walk motion while it follows you. `$pet off` sends it home.
+- `$wearhat <name>`: a hat on the head bone (`bone = "head"`, `upright`). `$wearhat off` takes it off.
+- `$petlist [page]` and `$hatlist [page]` list what this player may use, one page per message (no number: page 1).
+  `$pet` or `$wearhat` alone says which pages there are ("Type petlist and a page number to see the pets. Pages: 1,
+  2, 3."). The Episode 3 message window shows only the newest 5 lines (100 pixels, 20 per line), so a second
+  message scrolls most of the first out of sight: a page is at most 4 lines of list plus its hint ("Page 1/3 -
+  petlist 2"), measured with the game's glyph widths like the server's word wrap.
 
 The pets are listed in `system/extensions/pets/pets.csv` and the hats in `system/extensions/wearhat/hats.csv`
 (package data files, see EXTENSIONS.md); edit a file and run `extensions reload`.

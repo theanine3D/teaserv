@@ -592,7 +592,7 @@ int main(int argc, char** argv) {
         check(logged("pets.csv line 6") && logged("Pet booma is listed twice (pets.csv line 7)") && logged("setting choices:  bad:") &&
                 logged("(pets.csv line 8): offset must be") && logged("(pets.csv line 9): offset must be"),
             "bad pet lines not logged");
-        pets.dispatch("pet", "", ctx(44));
+        pets.dispatch("petlist", "", ctx(44));
         check(host.replies.back() == "Pets: booma, rappy, sonic, dog. Use: pet <name>, pet off", "pet list wrong");
         pets.dispatch("pet", "booma", ctx(49));
         auto b = parse(host.scenes.snapshot(20, "L1", 1, 64, any_slot, true));
@@ -614,7 +614,7 @@ int main(int argc, char** argv) {
         check(host.replies.back() == "Your sonic follows you now." &&
                 host.players.players[key].values["pet"] == "sonic", "pet not remembered");
         pets.dispatch("pet", "cat", ctx(46));
-        check(host.replies.back() == "No pet named cat. Pets: booma, rappy, sonic, dog", "unknown pet reply wrong");
+        check(host.replies.back() == "No pet named cat. petlist lists the pets.", "unknown pet reply wrong");
         pets.dispatch("pet", "dog", ctx(43));
         check(host.replies.back() == "Pets can only come along in a lobby.", "pet outside a lobby accepted");
         // The player leaves (the server drops the pet) and enters again as a new session: the pet comes back.
@@ -634,7 +634,7 @@ int main(int argc, char** argv) {
         Runtime hats(host, {"wearhat", "0.2.0", read_file(argv[3]), grants, {}, 0, 0, settings});
         hats.activate("startup");
         check(!host.logs.empty() && host.logs[0].find("Hat ignored") != std::string::npos, "bad hat choice not logged");
-        hats.dispatch("wearhat", "", ctx(44));
+        hats.dispatch("hatlist", "", ctx(44));
         check(host.replies.back() == "Hats: tophat, crown. Use: wearhat <name>, wearhat off", "hat list wrong");
         hats.dispatch("wearhat", "tophat", ctx(45));
         auto s = parse(host.scenes.snapshot(20, "L1", 1, 64, any_slot, true));
@@ -656,7 +656,7 @@ int main(int argc, char** argv) {
       }
     }
 
-    // --- A pet list longer than one message (messages are cut after 200 bytes) ---
+    // --- A pet list longer than the message window: pages ($pet alone, $petlist [page]) ---
     if (argc > 3) {
       TestHost host;
       std::vector<std::string> names{"rappy", "rappy2", "rappy3", "rappy4", "rappy5", "rappy6", "rappy7", "rappy8",
@@ -668,26 +668,117 @@ int main(int argc, char** argv) {
       std::set<std::string> grants{"commands", "chat.reply", "events", "lobby.read", "caelum.scene", "players.store"};
       Runtime pets(host, {"pets", "0.4.0", read_file(argv[2]), grants, {}, 0, 0, settings, {{"pets.csv", csv_text}}});
       pets.activate("startup");
-      auto check_list = [&](const std::string& command, const std::string& first_prefix, bool usage_at_end) {
-        size_t before = host.replies.size();
-        pets.dispatch("pet", command, Context{60 + before, 1, "Alice", "everyone", "GC_EP3", false, true, ""});
-        std::vector<std::string> sent(host.replies.begin() + before, host.replies.end());
-        check(sent.size() >= 2 && sent.size() <= 4 && sent[0].starts_with(first_prefix), "long pet list not split");
-        std::string all = " ";
-        for (const auto& message : sent) {
-          check(message.size() <= 200, "pet list message longer than 200 bytes");
-          all += message + " ";
+      // Lines of a message in the Episode 3 message window, measured like the server's word wrap (Text.cc
+      // word_wrap_ep3_text: 247 units per line, the game's glyph widths); '\n' starts a line. The window shows 5.
+      static const uint8_t widths[94] = {7, 9, 13, 11, 15, 14, 7, 8, 8, 11, 11, 7, 11, 7, 11, 12, 12, 12, 12, 12, 12, 12,
+          12, 12, 12, 7, 7, 9, 11, 9, 10, 15, 13, 12, 13, 12, 11, 11, 13, 12, 8, 11, 12, 11, 15, 12, 13, 11, 13, 12, 11, 13,
+          12, 13, 15, 12, 13, 11, 8, 11, 8, 8, 9, 8, 12, 11, 12, 11, 12, 10, 12, 11, 6, 9, 11, 6, 14, 11, 12, 11, 11, 9, 11,
+          10, 11, 12, 15, 11, 11, 11, 9, 8, 9, 9};
+      auto window_lines = [&](const std::string& message) {
+        size_t lines = 0;
+        size_t start = 0;
+        while (start <= message.size()) {
+          size_t end = message.find('\n', start);
+          std::string text = message.substr(start, end == std::string::npos ? std::string::npos : end - start);
+          size_t count = 1, used = 0;
+          bool started = false;
+          size_t z = 0;
+          while (z < text.size()) {
+            size_t space = text.find(' ', z);
+            std::string word = text.substr(z, space == std::string::npos ? std::string::npos : space - z);
+            size_t w = 0;
+            for (char ch : word) w += (ch > 0x20 && ch < 0x7F) ? widths[ch - 0x21] : 18;
+            if (started && used + 9 + w > 247) {
+              count++;
+              used = 0;
+              started = false;
+            }
+            used += (started ? 9 : 0) + w;
+            started = true;
+            z = (space == std::string::npos) ? text.size() : space + 1;
+          }
+          lines += count;
+          if (end == std::string::npos) break;
+          start = end + 1;
         }
-        std::replace(all.begin(), all.end(), ',', ' ');
-        std::replace(all.begin(), all.end(), '.', ' ');
-        for (const auto& name : names) {
-          check(all.find(" " + name + " ") != std::string::npos, "a pet is missing from the split list");
-        }
-        check(!usage_at_end || sent.back().find("Use: pet <name>, pet off") != std::string::npos, "usage hint lost");
+        return lines;
       };
-      check_list("", "Pets: rappy, rappy2", true);
-      check_list("unicorn", "No pet named unicorn. Pets: rappy", false);
+      std::vector<std::string> sent;
+      auto send = [&](const std::string& command, const std::string& args) {
+        size_t before = host.replies.size();
+        pets.dispatch(command, args, Context{60 + sent.size(), 1, "Alice", "everyone", "GC_EP3", false, true, ""});
+        check(host.replies.size() == before + 1, "a list page was not exactly one message");
+        sent.push_back(host.replies.back());
+        return host.replies.back();
+      };
+      // $petlist alone = page 1; every page fits the window; every pet is on exactly one page
+      auto first = send("petlist", "");
+      check(first == send("petlist", "1"), "$petlist and $petlist 1 differ");
+      size_t pages = 0;
+      {
+        auto at = first.find("\nPage 1/");
+        check(at != std::string::npos, "page hint missing");
+        pages = std::stoul(first.substr(at + 8));
+      }
+      // $pet alone: how to list the pets and which pages there are
+      std::string page_numbers;
+      for (size_t page = 1; page <= pages; page++) page_numbers += (page > 1 ? ", " : "") + std::to_string(page);
+      auto notice = send("pet", "");
+      check(notice == "Type petlist and a page number to see the pets. Pages: " + page_numbers +
+                  ".\nUse: pet <name>, pet off" && window_lines(notice) <= 5,
+          "pet notice wrong");
+      check(pages >= 3 && pages <= 8, "unexpected page count");
+      std::string all = " ";
+      for (size_t page = 1; page <= pages; page++) {
+        auto text = send("petlist", std::to_string(page));
+        check(window_lines(text) <= 5, "a page is longer than the message window");
+        check(text.starts_with("Pets: "), "page without its heading");
+        std::string hint = "\nPage " + std::to_string(page) + "/" + std::to_string(pages) + " - petlist " +
+            std::to_string(page < pages ? page + 1 : 1);
+        check(text.ends_with(hint), "page hint wrong");
+        all += text.substr(6, text.size() - 6 - hint.size()) + " ";
+      }
+      std::replace(all.begin(), all.end(), ',', ' ');
+      std::replace(all.begin(), all.end(), '.', ' ');
+      for (const auto& name : names) {
+        size_t at = all.find(" " + name + " ");
+        check(at != std::string::npos && all.find(" " + name + " ", at + 1) == std::string::npos,
+            "a pet is missing from the pages or listed twice");
+      }
+      check(send("petlist", std::to_string(pages + 1)) == "There are only " + std::to_string(pages) + " pages.",
+          "page past the end not explained");
+      check(send("pet", "unicorn") == "No pet named unicorn. petlist lists the pets.", "unknown pet reply wrong");
       check(pets.diagnostics().callback_errors == 0, "long pet list faulted");
+    }
+
+    // --- A long hat list: pages ($wearhat alone, $hatlist [page]) ---
+    if (argc > 3) {
+      TestHost host;
+      std::string csv_text = "name,displayname,model\n";
+      for (size_t z = 1; z <= 30; z++) csv_text += "hat" + std::to_string(z) + ",Fancy Hat Number " + std::to_string(z) + ",h.bml\n";
+      std::set<std::string> grants{"commands", "chat.reply", "events", "lobby.read", "caelum.scene", "players.store"};
+      Runtime hats(host, {"wearhat", "0.3.0", read_file(argv[3]), grants, {}, 0, 0, {{"choices", setting("")}},
+                          {{"hats.csv", csv_text}}});
+      hats.activate("startup");
+      uint64_t id = 100;
+      auto send = [&](const std::string& command, const std::string& args) {
+        size_t before = host.replies.size();
+        hats.dispatch(command, args, Context{id++, 1, "Alice", "everyone", "GC_EP3", false, true, ""});
+        check(host.replies.size() == before + 1, "a hat list page was not exactly one message");
+        return host.replies.back();
+      };
+      auto first = send("hatlist", "");
+      check(first == send("hatlist", "1") && first.starts_with("Hats: Fancy Hat Number 1 (hat1), ") &&
+              first.find("\nPage 1/") != std::string::npos && first.ends_with(" - hatlist 2"),
+          "hat list not paged");
+      size_t pages = std::stoul(first.substr(first.find("\nPage 1/") + 8));
+      check(send("wearhat", "").starts_with("Type hatlist and a page number to see the hats. Pages: 1, 2"),
+          "hat notice wrong");
+      auto last = send("hatlist", std::to_string(pages));
+      check(last.find("Fancy Hat Number 30 (hat30).") != std::string::npos && last.ends_with(" - hatlist 1"),
+          "last hat page wrong");
+      check(send("wearhat", "crown") == "No hat named crown. hatlist lists the hats." &&
+              hats.diagnostics().callback_errors == 0, "unknown hat reply wrong");
     }
 
     // --- Display names (displayname column, 9th/8th choices field) in every message to players ---
@@ -711,12 +802,13 @@ int main(int argc, char** argv) {
         check(std::any_of(host.logs.begin(), host.logs.end(), [](const std::string& l) {
           return l.find("(pets.csv line 5): displayname is longer than 32 bytes") != std::string::npos;
         }), "overlong pet display name not logged");
-        pets.dispatch("pet", "", ctx(80));
+        pets.dispatch("petlist", "", ctx(80));
         check(host.replies.back() == "Pets: Nano Dragon (nanodragon), rappy, Red Fox (fox). Use: pet <name>, pet off",
             "pet list without display names");
-        pets.dispatch("pet", "", ctx(81));
+        pets.dispatch("petlist", "", ctx(81));
         check(host.replies.back() ==
-                "Pets: Nano Dragon (nanodragon), rappy, Kitty Cat (kitty, admins), Red Fox (fox). Use: pet <name>, pet off",
+                // 4 lines of list: the usage goes on a line of its own (5 lines, the whole message window)
+                "Pets: Nano Dragon (nanodragon), rappy, Kitty Cat (kitty, admins), Red Fox (fox).\nUse: pet <name>, pet off",
             "staff pet list without display names");
         pets.dispatch("pet", "NanoDragon", ctx(52));
         check(host.replies.back() == "Your Nano Dragon follows you now.", "follow message without the display name");
@@ -734,7 +826,7 @@ int main(int argc, char** argv) {
         Runtime hats(host, {"wearhat", "0.3.0", read_file(argv[3]), grants, {}, 0, 0,
                             {{"choices", setting("crown:cr.bml::::::Royal Crown")}}, files});
         hats.activate("startup");
-        hats.dispatch("wearhat", "", ctx(90));
+        hats.dispatch("hatlist", "", ctx(90));
         check(host.replies.back() == "Hats: Top Hat (tophat), cap, Royal Crown (crown). Use: wearhat <name>, wearhat off",
             "hat list without display names");
         hats.dispatch("wearhat", "tophat", ctx(55));
@@ -785,11 +877,11 @@ int main(int argc, char** argv) {
         check(std::any_of(host.logs.begin(), host.logs.end(), [](const std::string& l) {
           return l.find("pets.csv line 5") != std::string::npos && l.find("who must be") != std::string::npos;
         }), "bad who not logged");
-        pets.dispatch("pet", "", ctx(44));
+        pets.dispatch("petlist", "", ctx(44));
         check(host.replies.back() == "Pets: dog, fox. Use: pet <name>, pet off", "player sees staff pets");
-        pets.dispatch("pet", "", ctx(46));
+        pets.dispatch("petlist", "", ctx(46));
         check(host.replies.back() == "Pets: dog, bird (moderators), fox. Use: pet <name>, pet off", "moderator list wrong");
-        pets.dispatch("pet", "", ctx(47));
+        pets.dispatch("petlist", "", ctx(47));
         check(host.replies.back() == "Pets: dog, bird (moderators), kitty (admins), fox. Use: pet <name>, pet off", "admin list wrong");
         pets.dispatch("pet", "kitty", ctx(45));
         check(host.replies.back() == "The kitty is for admins only." && host.scenes.empty(20), "admin pet given to a player");
@@ -821,9 +913,9 @@ int main(int argc, char** argv) {
         hats.activate("startup");
         check(std::any_of(host.logs.begin(), host.logs.end(), [](const std::string& l) { return l.find("hats.csv line 5") != std::string::npos; }),
             "bad hat row not logged");
-        hats.dispatch("wearhat", "", ctx(44));
+        hats.dispatch("hatlist", "", ctx(44));
         check(host.replies.back() == "Hats: cap. Use: wearhat <name>, wearhat off", "player sees staff hats");
-        hats.dispatch("wearhat", "", ctx(47));
+        hats.dispatch("hatlist", "", ctx(47));
         check(host.replies.back() == "Hats: cap, crown (admins), halo (moderators). Use: wearhat <name>, wearhat off", "admin hat list wrong");
         hats.dispatch("wearhat", "halo", ctx(45));
         check(host.replies.back() == "The halo is for moderators only." && host.scenes.empty(20), "moderator hat given to a player");

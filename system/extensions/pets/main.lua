@@ -3,7 +3,10 @@
 -- nothing. The pet plays its idle motion while you stand still and its walk
 -- motion while it follows you. The choice is remembered for your account and
 -- the pet comes back in every lobby you enter, until $pet off. The server
--- removes a pet when its player leaves the lobby.
+-- removes a pet when its player leaves the lobby. $petlist [page] lists the
+-- pets a page at a time (the game's message window shows 5 lines, so a
+-- longer list sent at once would scroll out of sight); $pet alone says how
+-- many pages there are.
 --
 -- The pets are listed in pets.csv (this folder), a spreadsheet file: open it
 -- in Excel, LibreOffice Calc or Google Sheets, edit, and save it as CSV
@@ -176,30 +179,87 @@ local function offered(can)
   return out
 end
 
--- The server cuts a message after 200 bytes, so a long list goes out as several messages, split between names.
--- suffix is "" or starts with ". " (". Use: ..."); a list that fits stays one message.
-local MESSAGE_BYTES = 200
-local function reply_list(prefix, items, suffix)
-  local whole = prefix .. table.concat(items, ", ") .. suffix
-  if #whole <= MESSAGE_BYTES then
-    extensions.reply(whole)
+-- The list in pages. The game's message window shows the newest 5 lines (100 px, 20 per line; each message
+-- starts on a new line), so a second message scrolls most of the first away: every page is one message of at most
+-- 4 lines plus a 1-line hint. Lines are measured like the server's word wrap for Episode 3 clients (Text.cc
+-- word_wrap_ep3_text): 247 units per line, the game's glyph widths, space 9, other characters 18 at most.
+local LINE_UNITS, WINDOW_LINES = 247, 5
+local GLYPH = {7, 9, 13, 11, 15, 14, 7, 8, 8, 11, 11, 7, 11, 7, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 7, 7, 9, 11,
+               9, 10, 15, 13, 12, 13, 12, 11, 11, 13, 12, 8, 11, 12, 11, 15, 12, 13, 11, 13, 12, 11, 13, 12, 13, 15, 12,
+               13, 11, 8, 11, 8, 8, 9, 8, 12, 11, 12, 11, 12, 10, 12, 11, 6, 9, 11, 6, 14, 11, 12, 11, 11, 9, 11, 10, 11,
+               12, 15, 11, 11, 11, 9, 8, 9, 9}   -- characters 0x21-0x7E (PsoV3.dol 0x80446EE8)
+local function glyph_width(b)
+  if b == 32 then return 9 end
+  if b >= 0x21 and b <= 0x7E then return GLYPH[b - 0x20] end
+  if b >= 0x80 and b < 0xC0 then return 0 end   -- UTF-8 continuation byte
+  return (b == 0xC2 or b == 0xC3) and 17 or 18   -- Latin-1 letters (17 at most), anything else full width
+end
+-- Lines a text without line breaks takes in the message window.
+local function line_count(text)
+  local lines, used, started = 1, 0, false
+  for _, word in ipairs(split(text, " ")) do
+    local width = 0
+    for i = 1, #word do width = width + glyph_width(string.byte(word, i)) end
+    if started and used + 9 + width > LINE_UNITS then
+      lines, used, started = lines + 1, 0, false
+    end
+    if started then used = used + 9 end
+    if used + width <= LINE_UNITS then
+      used = used + width
+    else   -- longer than a line: broken where the client would break it
+      for i = 1, #word do
+        local w = glyph_width(string.byte(word, i))
+        if used > 0 and used + w > LINE_UNITS then lines, used = lines + 1, 0 end
+        used = used + w
+      end
+    end
+    started = true
+  end
+  return lines
+end
+
+local LIST_COMMAND = "petlist"
+-- The pages of a list: "<prefix>a, b, c", each fitting WINDOW_LINES - 1 lines with its final punctuation.
+local function list_pages(prefix, items)
+  local pages, current = {}, nil
+  for _, item in ipairs(items) do
+    local candidate = current and (current .. ", " .. item) or (prefix .. item)
+    if current and line_count(candidate .. ",") > WINDOW_LINES - 1 then
+      pages[#pages + 1] = current
+      current = prefix .. item
+    else
+      current = candidate
+    end
+  end
+  pages[#pages + 1] = current
+  return pages
+end
+-- The notice for the command alone: which list command to use and its pages ("Pages: 1, 2, 3.").
+local function reply_list_notice(prefix, items, what, usage)
+  local count = #list_pages(prefix, items)
+  local numbers = {}
+  for i = 1, count do numbers[i] = tostring(i) end
+  extensions.reply("Type " .. LIST_COMMAND .. " and a page number to see the " .. what .. ". " ..
+                   (count == 1 and "Page: 1." or "Pages: " .. table.concat(numbers, ", ") .. ".") .. "\n" .. usage)
+end
+-- Sends one page as one message. A single page keeps the usage hint when everything fits in the window.
+local function reply_page(prefix, items, usage, page)
+  local pages = list_pages(prefix, items)
+  if page > #pages then
+    extensions.reply("There " .. (#pages == 1 and "is only 1 page" or "are only " .. #pages .. " pages") .. ".")
     return
   end
-  local line, empty = prefix, true
-  for _, item in ipairs(items) do
-    if not empty and #line + 2 + #item + 1 > MESSAGE_BYTES then
-      extensions.reply(line .. ",")
-      line = item
+  local text = pages[page] .. "."
+  if #pages == 1 then
+    if line_count(text .. " " .. usage) <= WINDOW_LINES then
+      extensions.reply(text .. " " .. usage)
     else
-      line = line .. (empty and "" or ", ") .. item
+      extensions.reply(text .. "\n" .. usage)
     end
-    empty = false
-  end
-  if #line + #suffix > MESSAGE_BYTES then
-    extensions.reply(line .. ".")
-    extensions.reply(string.sub(suffix, 3))
+  elseif page < #pages then
+    extensions.reply(text .. "\nPage " .. page .. "/" .. #pages .. " - " .. LIST_COMMAND .. " " .. (page + 1))
   else
-    extensions.reply(line .. suffix)
+    extensions.reply(text .. "\nPage " .. page .. "/" .. #pages .. " - " .. LIST_COMMAND .. " 1")
   end
 end
 
@@ -239,7 +299,7 @@ extensions.on("lobby_join", function(ctx)
   end
 end)
 
-extensions.command("pet", {cooldown_ms = 3000, help = "pet <name> | pet off | pet: list the pets",
+extensions.command("pet", {cooldown_ms = 3000, help = "pet <name> | pet off | petlist [page]: list the pets",
     arguments = {{name = "choice", type = "word", max_bytes = 32, optional = true}}},
   function(ctx, raw, args)
     local choice = args.choice and string.lower(args.choice) or nil
@@ -255,13 +315,13 @@ extensions.command("pet", {cooldown_ms = 3000, help = "pet <name> | pet off | pe
       if #list == 0 then
         extensions.reply("No pets are set up on this server.")
       else
-        reply_list("Pets: ", list, ". Use: pet <name>, pet off")
+        reply_list_notice("Pets: ", list, "pets", "Use: pet <name>, pet off")
       end
       return
     end
     local c = choices[choice]
     if not c then
-      reply_list("No pet named " .. choice .. ". Pets: ", list, "")
+      extensions.reply("No pet named " .. choice .. ". " .. LIST_COMMAND .. " lists the pets.")
       return
     end
     if not can[c.who] then
@@ -278,5 +338,17 @@ extensions.command("pet", {cooldown_ms = 3000, help = "pet <name> | pet off | pe
       extensions.reply("This lobby has no room for another pet right now.")
     else
       extensions.reply("Your pet could not come along (" .. tostring(reason) .. ").")
+    end
+  end)
+
+-- $petlist [page]: the pets this player may use, one page per message (no page: page 1).
+extensions.command(LIST_COMMAND, {cooldown_ms = 1000, help = "petlist [page]: list the pets, a page at a time",
+    arguments = {{name = "page", type = "integer", optional = true, min = 1, max = 99}}},
+  function(ctx, raw, args)
+    local list = offered(rights())
+    if #list == 0 then
+      extensions.reply("No pets are set up on this server.")
+    else
+      reply_page("Pets: ", list, "Use: pet <name>, pet off", args.page or 1)
     end
   end)
