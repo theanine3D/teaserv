@@ -85,7 +85,7 @@ def node_for(value):
 
 class ExtensionsPanel(Panel):
     title = "Extensions"
-    intro = ("Lua extensions add commands and events to the server (system/extensions; see docs/EXTENSIONS.md). An "
+    intro = ("Lua extensions add commands and events to the server. Each one is a package folder in system/extensions. An "
              "extension runs only when it is turned on here and the server allows the permissions it asks for. Each "
              "extension's settings are listed with it. Nothing on this page changes the server until you press Save "
              "(\"Add from a folder...\" and \"Add from a ZIP file...\" copy the package at once, turned off). While the "
