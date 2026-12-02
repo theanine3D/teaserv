@@ -1226,6 +1226,15 @@
   // whether it's enabled by default for all players or not.
   "EnableSwitchAssistByDefault": false,
 
+  // Whether to sell all common recovery items in BB tool shops at all levels. By default, the tool shop's contents
+  // depend on the player's level (for example, Monomates aren't sold to players at level 43 or above), as in the
+  // original game. If this is enabled, the tool shop always sells all of the common items (Monomate, Dimate, Trimate,
+  // Monofluid, Difluid, Trifluid, Antidote, Antiparalysis, Sol Atomizer, Moon Atomizer, Star Atomizer, Telepipe, and
+  // Trap Vision). The client can't handle more than 18 items in the tool shop, so there will be fewer technique disks
+  // for sale (at most 5, instead of up to 7) to make room for the extra recovery items. This is a server-side change
+  // only; no client patch is needed.
+  "BBExtendedToolShop": false,
+
   // Whether to enable rare drop notifications by default. Players can toggle this behavior for themselves with the
   // $itemnotifs command.
   "RareNotificationsEnabledByDefaultV1V2": false,
@@ -1273,10 +1282,17 @@
   // server connection, then wait for the quest to load, then wait for the client to leave the "game", before getting
   // to the welcome message.
   "EnableSendFunctionCallQuestNumbers": {
-    // "3OE2": 88530, // US Plus (v1.2) + customizations
-    // "3OJ5": 88531, // JP Plus (v1.5)
-    // "3SE0": 88532, // US Ep3
-    // "3SP0": 88533, // EU Ep3
+    // "1OJ3": 88512, // DC v1 12/2000 prototype
+    // "1OJ4": 88513, // DC v1 01/2001 prototype
+    // "1OJF": 88514, // DC v1 JP
+    // "1OEF": 88515, // DC v1 US
+    // "1OPF": 88516, // DC v1 EU
+    // "2OJW": 88521, // PC v2 (common)
+    // "2OJZ": 88522, // PC v2 (final)
+    // "3OE2": 88530, // GC US Plus (v1.2) + customizations
+    // "3OJ5": 88531, // GC JP Plus (v1.5)
+    // "3SE0": 88532, // GC US Ep3
+    // "3SP0": 88533, // GC EU Ep3
   },
 
   // Whether to enable protected subcommands on GC and Xbox. This enables the infinite HP cheat to also automatically

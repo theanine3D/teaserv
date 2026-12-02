@@ -344,7 +344,7 @@ asio::awaitable<void> prepare_client_for_patches(std::shared_ptr<Client> c) {
     std::unordered_map<std::string, uint32_t> label_writes;
     auto call1_res = co_await send_function_call(c, fn, label_writes, nullptr, 0, 0x80000000, 8, 0x7F2734EC);
     try {
-      c->specific_version = specific_version_for_gc_header_checksum(call1_res.checksum);
+      c->set_specific_version(specific_version_for_gc_header_checksum(call1_res.checksum));
       c->log.info_f("Version detected as {:08X} from header checksum {:08X}", c->specific_version, call1_res.checksum);
     } catch (const std::out_of_range&) {
       c->log.info_f("Could not detect specific version from header checksum {:08X}", call1_res.checksum);
@@ -365,7 +365,7 @@ asio::awaitable<void> prepare_client_for_patches(std::shared_ptr<Client> c) {
   if ((arch != ClientFunctionIndex::Function::Architecture::UNKNOWN) &&
       specific_version_is_indeterminate(c->specific_version)) {
     auto vers_detect_res = co_await send_function_call(c, s->data->client_functions->get("VersionDetect", arch));
-    c->specific_version = vers_detect_res.return_value;
+    c->set_specific_version(vers_detect_res.return_value);
     c->log.info_f("Version detected as {:08X}", c->specific_version);
   }
 }
@@ -3228,6 +3228,9 @@ void send_shop(std::shared_ptr<Client> c, uint8_t shop_type) {
   }
 
   const auto& contents = c->bb_shop_contents.at(shop_type);
+  if (contents.size() > decltype(G_ShopContents_BB_6xB6::item_datas)::size()) {
+    throw std::logic_error("too many items in shop");
+  }
 
   G_ShopContents_BB_6xB6 cmd = {
       {0xB6, static_cast<uint8_t>(2 + (sizeof(ItemData) >> 2) * contents.size()), 0x0000},
@@ -3240,7 +3243,7 @@ void send_shop(std::shared_ptr<Client> c, uint8_t shop_type) {
     cmd.item_datas[x] = contents[x];
   }
 
-  send_command(c, 0x60, 0x00, &cmd, sizeof(cmd) - sizeof(cmd.item_datas[0]) * (20 - contents.size()));
+  send_command(c, 0x60, 0x00, &cmd, sizeof(cmd) - sizeof(cmd.item_datas[0]) * (cmd.item_datas.size() - contents.size()));
 }
 
 void send_level_up(std::shared_ptr<Client> c) {
