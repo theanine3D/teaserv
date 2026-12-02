@@ -59,7 +59,7 @@ or the sender exceeds 20 signals per second (burst 50). Malformed signals are lo
 Code: `src/CaelumVoice.hh/.cc` (formats, limits, relay), `src/CaelumVoiceServer.cc` (rooms, rosters, relay of
 signals, credentials), hooks in `ServerState` (lobby changes), `ReceiveCommands.cc` (`on_F2_Ep3`, config at login).
 Tests: `run-static-tests`, section "Caelum voice chat" (formats, config validation, rate limit, credentials, a live
-relay start). The client side is in the Caelum project (`pso_ep3_caelum_voice_chat.md`).
+relay start). The client side is in the Caelum project.
 
 ## Third-party code
 

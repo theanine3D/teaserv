@@ -1,6 +1,6 @@
 # Larger Episode 3 lobby media
 
-Teaserv supports the Episode III PC recompilation's larger **existing B9** payloads. This implements the server portion of `NEWSERV_LOBBY_MEDIA_HANDOFF.md` (2026-10-21), checked against the supplied client's `port/net/hand_media.c`. The existing login packet advertises receive support using the agreed `E3 01` marker, confirmed in the client's `pso_ep3_lobby_media.md` (2026-10-22), or `E3 02`, which means the same plus Caelum modpack support. No new packet type, fragmentation, or server acknowledgement is introduced.
+Teaserv supports the Episode III PC recompilation's larger **existing B9** payloads. The existing login packet advertises receive support using the `E3 01` marker, or `E3 02`, which means the same plus Caelum modpack support. No new packet type, fragmentation, or server acknowledgement is introduced.
 
 ## Limits and compatibility
 
@@ -11,7 +11,7 @@ Teaserv supports the Episode III PC recompilation's larger **existing B9** paylo
 
 The complete packet is `0x10 + align_up(compressed_size, 4)` bytes: four bytes of game header, twelve bytes of B9 fields, and padded PRS data. Its maximum is `0x7C00` bytes. The size field contains the unpadded PRS length. Reserved fields and padding are zero. Type 4 remains the existing empty delete-all command. Eight media slots per type remain unchanged; extensions retain their conservative eight texture-backed group budget.
 
-Original-client output stays **strictly below `0x37000`**, preserving Teaserv's existing conservative boundary. The handoff's suggested `gc_ok <= 0x37000` is deliberately tightened: the modified client itself selects the safe heap path at that boundary, while the original decoder's overflow behavior is unsafe. PC output may reach 16 MiB inclusive. These byte limits do not imply that every native asset format or GPU resource arrangement is supported.
+Original-client output stays **strictly below `0x37000`**, preserving Teaserv's conservative boundary. A looser `gc_ok <= 0x37000` check is deliberately not used: the modified client itself selects the safe heap path at that boundary, while the original decoder's overflow behavior is unsafe. PC output may reach 16 MiB inclusive. These byte limits do not imply that every native asset format or GPU resource arrangement is supported.
 
 Configured `Episode3LobbyBanners` are loaded up to the PC envelope and classified by both sizes. Both initial banner paths and extension scene snapshots omit incompatible groups for original clients. A dependent texture/model/animation group is omitted together if any member is incompatible. Final B9 transmission independently checks the connected recipient's exact retail Episode 3 version and actual PRS sizes, even if a caller or catalog flag is wrong. Trial Edition receives no B9 through this sender. Replay and proxy sessions never gain the PC profile.
 
@@ -21,11 +21,11 @@ The modified client retains the GameCube base version and sends exactly `E3 01` 
 
 The capability belongs to the connection and is cleared before each handled login attempt, including malformed or failed attempts. It is never saved on the account, in security data, or in character files; reconnects must advertise again. It grants no gameplay privileges or model/build eligibility. The current client emits the marker in both base and extended `9E` builders; Teaserv also recognizes the shared field in `9D`. `DB` is unchanged. `PSO_MEDIA_MARKER=0` on the PC client emits zero bytes for regression testing while its larger receive paths remain enabled.
 
-The account-ID override has been removed. Only the connection's authenticated E3/01 or E3/02 advertisement enables the larger envelope. Remove `Episode3ExtendedMediaTestAccounts` from existing local configuration; it no longer enables any session. Teaserv selection was exercised with a real Caelum client on 2026-11-09 (`E3 02`). Real-client original-Newserv interoperability and mixed-client rendering/captures remain acceptance gates. See the [wire contract and checklist](EP3-CLIENT-CAPABILITY-HANDOFF.md).
+Only the connection's authenticated E3/01 or E3/02 advertisement enables the larger envelope. No account-ID list or configuration key enables it.
 
 ## Configured original-client fallbacks
 
-Existing three-field `Episode3LobbyBanners` entries keep their behavior. An optional fourth filename supplies an original-client substitute:
+`Episode3LobbyBanners` entries have three fields. An optional fourth filename supplies an original-client substitute:
 
 ```json
 "Episode3LobbyBanners": [
@@ -63,7 +63,7 @@ The optional `fallback` supplies a complete original-client variant. It always u
 
 PC-profile file reads are bounded to 16 MiB, compressed inputs to `0x7BF0`, and decompression to 16 MiB. Texture validation still accepts only the documented conservative GVM subset: 1..16 textures, RGB565/RGB5A3, square powers of two 8..256, and no mipmaps or palettes. Larger packets can hold less compressible textures or larger multi-texture sets; this does not unlock arbitrary image dimensions. PRS streams are normalized with upstream's compressor and terminator before transmission.
 
-`extensions.scene_capabilities()` adds `extended_ep3_media`, `max_media_compressed_bytes`, and `max_media_decompressed_bytes`. Numeric budgets are zero when native media is unavailable. Existing ownership, grant, lobby, experimental-model, and exact model-build gates still apply. Models and animations remain experimental and disabled by default; increasing a byte limit does not validate their structure or rendering.
+`extensions.scene_capabilities()` reports `extended_ep3_media`, `max_media_compressed_bytes`, and `max_media_decompressed_bytes`. Numeric budgets are zero when native media is unavailable. Existing ownership, grant, lobby, experimental-model, and exact model-build gates still apply. Models and animations remain experimental and disabled by default; increasing a byte limit does not validate their structure or rendering.
 
 ## Reproducible server fixtures
 
@@ -72,9 +72,7 @@ PC-profile file reads are bounded to 16 MiB, compressed inputs to `0x7BF0`, and 
 * `pc-noise.gvm[.prs]`: one 128x128 texture with 18,000 deterministic pseudorandom pixel bytes and a zero tail; compressed output exceeds `0x3800` and fits `0x7BF0`.
 * `pc-multi.gvm[.prs]`: two 256x256 zero-filled textures; decompressed output exceeds `0x37000` while compressed output still fits `0x3800`. This tests the independently important decompressed-size gate.
 
-The tests verify exact PRS round trips, original-profile rejection, PC-profile acceptance, over-limit rejection, packet boundary alignment, mixed-profile omission and cleanup, Lua capability budgets, and real package reload behavior. See [validation](EXTENSIONS-VALIDATION.md) for executed checks; measured fixture sizes and hashes follow.
-
-Generated with the real upstream PRS codec in `build/server-on/lobby-media-fixtures/` on 2026-10-22:
+The tests verify exact PRS round trips, original-profile rejection, PC-profile acceptance, over-limit rejection, packet boundary alignment, mixed-profile omission and cleanup, Lua capability budgets, and real package reload behavior (see README.md for build and test instructions). Fixture sizes and hashes, generated with the real upstream PRS codec in `build/server-on/lobby-media-fixtures/`:
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -85,10 +83,6 @@ Generated with the real upstream PRS codec in `build/server-on/lobby-media-fixtu
 
 GVM global texture indices are `0x180` for the noise texture and `0x190`/`0x191` for the multi-texture set. The corresponding padded B9 packets are 20,444 and 3,420 bytes respectively. Generated binaries stay in ignored build output; the test source reproduces them without external media downloads.
 
-## Client-side follow-up
+## Scope of the advertisement
 
-No client or network rendering test is claimed here. Connect the modified client and record an online CARD lobby session with these exact fixtures. Verify receipt, complete decoding, visible placement, delete/rebuild behavior, original-client omission in a mixed lobby, and reconnects. Repeat using `PSO_MEDIA_MARKER=0` and an original GC/Dolphin client to verify original limits remain selected, including when reusing the same account. Keep experimental model tests separate.
-
-The agreed receive advertisement covers only the existing B9 envelope. Apart from the Caelum modpack handshake that `E3 02` starts, general bidirectional extension negotiation remains separate. Media exceeding `0x7BF0` compressed bytes requires a separately designed client/server fragmentation protocol and is rejected here.
-
-The [client capability handoff](EP3-CLIENT-CAPABILITY-HANDOFF.md) records the implemented login marker, original-client fallbacks, and outstanding cross-server acceptance tests. Source compatibility with original Newserv is supported by its ignoring these bytes; live interoperability still needs verification.
+The receive advertisement covers only the existing B9 envelope. Apart from the Caelum modpack handshake that `E3 02` starts, there is no general bidirectional extension negotiation. Media exceeding `0x7BF0` compressed bytes would require a separate client/server fragmentation protocol and is rejected. Original Newserv ignores the marker bytes.

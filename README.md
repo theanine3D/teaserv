@@ -77,7 +77,12 @@ python tools/admin-gui/build_exe.py --out (Join-Path $PWD "build/server-on") --w
 
 Set `$Deps` to the prefix where you installed the dependencies; it is not a bundled directory. `LUA_INCLUDE_DIR` must contain `lua.h`; the Lua library filename may differ in your installation. If discovery fails, pass `Iconv_INCLUDE_DIRS` and `Iconv_LIBRARIES` explicitly; `phosg_DIR` and `resource_file_DIR` can point to their installed CMake package directories. `WINDOWS_ENV` is also supported as a hint for Asio and Iconv's `include`/`lib` directories.
 
-For the base build, use `build/server-off` for both the server build and GUI output (and `build/admin-off` for GUI work files), set `-DNEWSERV_ENABLE_EXTENSIONS=OFF`, and omit the two Lua arguments. The documented local MinGW setup requires `NEWSERV_WINDOWS_STATIC_LINK=OFF` because the default static link fails with duplicate C++ runtime definitions. With this option, matching MinGW runtime and dependency DLLs must be discoverable on `PATH` or alongside the executable. See [local Windows build details](docs/EXTENSIONS-VALIDATION.md#local-windows-build-environment) for the tested environment's dependency adjustment and data-symlink limitations; other Windows toolchains have not been established by those checks.
+For the base build, use `build/server-off` for both the server build and GUI output (and `build/admin-off` for GUI work files), set `-DNEWSERV_ENABLE_EXTENSIONS=OFF`, and omit the two Lua arguments. The documented local MinGW setup requires `NEWSERV_WINDOWS_STATIC_LINK=OFF` because the default static link fails with duplicate C++ runtime definitions. With this option, matching MinGW runtime and dependency DLLs must be discoverable on `PATH` or alongside the executable.
+
+Two MinGW details affect Windows builds:
+
+- phosg opens files with mode `rt` plus `b` (`rtb`), which the Windows C runtime rejects. Change phosg's `Filesystem.cc` to drop the `t` before appending `b`, then rebuild phosg.
+- Teaserv needs resource_dasm `29f5366` or newer (Expression simplify/solve). With an older one, map loading fails with "Expression does not begin with an identifier".
 
 ### Running and checking the build
 
@@ -91,7 +96,30 @@ After building all targets, run:
 ctest --test-dir build/server-on --output-on-failure
 ```
 
-Use `server-off` to check the base build. Some full-host extension tests are registered only when Python 3 and phosg's `jsonformat` are available at configure time. The inherited `*.test.sh` tests need a compatible shell; native Windows CTest may report `BAD_COMMAND`. For the Windows replay/extension test selection, standalone Lua-only tests, and the isolated fixture needed when Git checked out data symlinks as text, see [reproducing checks](docs/EXTENSIONS-VALIDATION.md#reproduce-checks). `NEWSERV_EXTENSIONS_TESTS_ONLY=ON` builds extension tests only, **not a server**. `NEWSERV_TEST_DATA_DIR` selects integration-test data, not the running server's data directory.
+Use `server-off` to check the base build. Some full-host extension tests are registered only when Python 3 and phosg's `jsonformat` are available at configure time. The inherited `*.test.sh` tests need a compatible shell; native Windows CTest reports them as `BAD_COMMAND`. On Windows, run this selection instead:
+
+```sh
+ctest --test-dir build/server-on -R "^(extension-|log-replays$|replay-line-endings$)" --output-on-failure
+```
+
+`extension-host-smoke`, `extension-storage-smoke` and `extension-package-smoke` need Python 3 and phosg's `jsonformat`; set `PHOSG_JSONFORMAT_EXECUTABLE` if it is not on `PATH`.
+
+When Git checked out the data symlinks as plain text files (common on Windows), prepare an isolated test fixture and point the build at it. The destination must be a new folder inside this checkout's `build/`; the script never deletes an existing one:
+
+```sh
+python3 tests/extensions/PrepareTestFixture.py --source . --destination build/test-data
+cmake -S . -B build/server-on -DNEWSERV_ENABLE_EXTENSIONS=ON -DNEWSERV_WINDOWS_STATIC_LINK=OFF -DNEWSERV_TEST_DATA_DIR=/absolute/path/to/teaserv/build/test-data
+```
+
+The Lua-only tests need no server dependencies, only Lua 5.4:
+
+```sh
+cmake -S . -B build/runtime-tests -DNEWSERV_EXTENSIONS_TESTS_ONLY=ON
+cmake --build build/runtime-tests
+ctest --test-dir build/runtime-tests --output-on-failure
+```
+
+`NEWSERV_EXTENSIONS_TESTS_ONLY=ON` builds extension tests only, **not a server**. `NEWSERV_TEST_DATA_DIR` selects integration-test data, not the running server's data directory.
 
 The current Dockerfile builds the base server with extensions **OFF**. It does not install Lua or expose an extension build argument; an extension-enabled image needs Lua 5.4 development files in the build stage, `-DNEWSERV_ENABLE_EXTENSIONS=ON` in the server configure command, and the Lua runtime library in the final image if dynamically linked.
 

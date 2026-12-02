@@ -10,13 +10,13 @@ It lives in `tools/admin-gui/`. Upstream files carry only the few small hooks li
 
 ## Building and distribution
 
-Teaserv Admin is a mandatory part of every complete Teaserv build and every binary release, with Lua extensions enabled or disabled. Follow the [Teaserv build instructions](../README.md#building-teaserv-from-source) to build the server and package Admin together. Python 3.9+ with Tk and PyInstaller are build requirements; released GUI applications do not require a separate Python installation. Running the GUI directly from Python remains available for development.
+Teaserv Admin is a mandatory part of every complete Teaserv build and every binary release, with Lua extensions enabled or disabled. Follow the [Teaserv build instructions](../README.md#building-teaserv-from-source) to build the server and package Admin together. Python 3.9+ with Tk and PyInstaller are build requirements; released GUI applications do not require a separate Python installation. Running the GUI directly from Python is available for development.
 
 ## Starting it
 
 You need the server folder: the folder that holds `system/` (with `system/config.json`) and the server program
 (`teaserv.exe` on Windows, `teaserv` on Linux). The server must be a build that contains this feature (`--force-shell`
-and the `stats` command; see "What the server gained" below).
+and the `stats` command; see "Server support" below).
 
 - **With Python 3.9 or newer installed** (tested with 3.10 and 3.13; with Tk, which the Windows installer includes): double-click
   `tools/admin-gui/teaserv_admin.pyw`, or run `pythonw tools/admin-gui/teaserv_admin.pyw`. No other packages are
@@ -37,7 +37,7 @@ it finds none, it opens **Settings > Admin program**, where you choose the folde
 Preferences are local to each installation. Packaged applications use the executable's folder; running from source
 uses the server checkout root. Launching from another working directory does not select another installation's
 preferences. `--server-dir FOLDER` uses that folder's preferences unless `--settings FILE` is also supplied.
-The old shared user-profile settings file is ignored, so deleted or different installations cannot supply stale paths.
+A shared user-profile settings file is not used, so other installations cannot supply their paths.
 The installation folder must be writable to save preferences; there is no fallback to shared user-profile settings.
 
 Only one copy of the program runs per settings file.
@@ -83,7 +83,7 @@ Its **Always On Top** box (right of Restart) keeps that window above all other w
 What a stop saves: accounts, teams and Episode 3 tournament state are written to disk the moment they change, so a
 stop has nothing left to write for them. Episode 3 (and every other console version) keeps characters on the
 player's memory card, not on the server. Blue Burst characters live on the server and are saved every minute while
-the player is online; plain newserv does not save them once more at `exit`, so Teaserv now saves every connected Blue
+the player is online; plain newserv does not save them once more at `exit`, so Teaserv saves every connected Blue
 Burst player after the server's work has ended and before the program closes (the log says how many).
 
 ## Console
@@ -112,7 +112,7 @@ limits, Accounts, Lobby events, Episode 3, Games, Logging, Statistics, Extension
   config` (and `extensions reload` for changes on the Extensions page); **Restart the server now** restarts. When the
   server is not running there are no such buttons: it uses the saved values when it starts.
   Fields that need a restart are marked "needs a server restart": the game, DNS and other listening ports, the
-  statistics interval and the welcome message (a changed message reached players only after a restart). The status window keeps a note of saved settings that still wait for a restart.
+  statistics interval and the welcome message (a changed message reaches players only after a restart). The status window keeps a note of saved settings that still wait for a restart.
 - **Episode 3 lobby media** edits the pictures, models and animations of the Episode 3 card lobby: the
   `Episode3LobbyBanners` list in `config.json` and its files in `system/ep3/banners/`. See "Episode 3 lobby media"
   below.
@@ -331,9 +331,9 @@ There is **no tray icon on Linux**. The status window is the main window instead
 server without a desktop cannot run the program at all; there, keep starting Teaserv as before. The server still
 records its statistics in `system/stats/`.
 
-## What the server gained
+## Server support
 
-These are the only changes to the server (details in the [integration map](EXTENSIONS-INTEGRATION.md)):
+Teaserv Admin relies on these server features (details in the [integration map](EXTENSIONS-INTEGRATION.md)):
 
 - `--force-shell`: run the normal command shell even when commands come through a pipe, not a terminal. Replays never
   run the shell.
@@ -347,7 +347,7 @@ These are the only changes to the server (details in the [integration map](EXTEN
 - A last save of every connected Blue Burst player when the server shuts down normally (see "Start, stop and
   restart").
 
-Nothing a game client sees is changed. An older Teaserv or plain newserv build can still be started by the program,
+None of them changes what a game client sees. An older Teaserv or plain newserv build can still be started by the program,
 but it does not read commands from it: the console line, live numbers and a clean stop are not available, and the
 program says so.
 

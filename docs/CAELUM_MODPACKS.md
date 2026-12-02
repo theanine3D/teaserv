@@ -25,7 +25,7 @@ server is turned off. Restart the server after turning it on or changing the por
 the port forwarded on your router; players on your own network may need the local address instead, depending on
 your router. `config.example.json` sets the External address to `127.0.0.1`, which reaches only Caelum on the
 server's own PC; the page says so, and warns in red when the address is a private network address that is not one
-of this PC's (for example `10.0.1.5`, the example address of older copies), because players could not reach it.
+of this PC's (for example `10.0.1.5`), because players could not reach it.
 
 The server reads `TeaservModpackHTTPEnabled` (default `false`) and `TeaservModpackHTTPPort` (default 80) from
 `config.json` once at startup (`TeaservModpackHTTPAddress` is used only by Admin). It listens on all IPv4
@@ -75,7 +75,7 @@ Outside `texturepack/`, files replace disc files by their basename, ignoring
 ASCII case and directories. Rebuild whole archives such as AFS or GVM to replace
 their contents. Enabled ZIPs are ordered by filename; the later pack wins a
 collision. Within a pack, the last matching ZIP entry wins. Loose mod directories
-from the earlier development overlay are no longer loaded; package them as ZIPs.
+are not loaded; mods must be packaged as ZIPs.
 
 Files inside `texturepack/`, at any depth, use Dolphin's `tex1_` content-hash
 convention. These hashes describe texture bytes, dimensions, palette and format;
@@ -106,7 +106,7 @@ server gameplay data already read when its session ends. This prevents gameplay
 tables cached in guest memory from carrying between mod contexts.
 
 Unmodified Newserv receives a conventional login with an ignored capability
-marker, and no new client command is sent unless a server offers the mod protocol.
+marker, and no mod command is sent unless a server offers the mod protocol.
 Teaserv can offer a required pack list. A required pack that is already in the
 mods folder (the same SHA-256, under any file name, enabled or not) is used for
 the session without asking. For packs not installed yet, Caelum asks Yes/No,
@@ -142,18 +142,17 @@ link unchanged and the client derives the direct download (`direct_download_url`
 in `src/Episode3/Modpacks.hh`; Drive direct endpoint, Dropbox `dl=1`, OneDrive
 shares API, SharePoint `download=1`). Folder and Docs links are refused when the
 manifest is parsed. Drive and Dropbox limit downloads of popular files, and
-Microsoft refuses anonymous API downloads of some personal OneDrive links since
-2025, so busy servers should host packs on their own web server.
+Microsoft refuses anonymous API downloads of some personal OneDrive links, so busy servers should host packs on their own web server.
 A list is limited to 32 unique packs and 30,000 wire bytes.
 The client also bounds downloads to 1 GiB and verifies the full server list
 before publishing any session overrides. Interrupted downloads do not install
 partial ZIPs. Server installs never create `.enabled` sidecars.
 
-### Card definitions and compatible players (2026-11-16)
+### Card definitions and compatible players
 
-Teaserv now loads the effective Episode III card table from the same verified
+Teaserv loads the effective Episode III card table from the same verified
 server-listed packs as Caelum. The original `system/ep3/card-definitions.mnr`
-(or `.mnrd`, which takes precedence) remains the stock baseline and is never
+(or `.mnrd`, which takes precedence) is the stock baseline and is never
 rewritten by this feature. Do not copy modded definitions over that baseline.
 
 Put each listed ZIP in `system/caelum-modpacks/` (or `CAELUM_MODPACK_DIR`), matching
@@ -175,7 +174,7 @@ and changed existing-card stats/abilities without manually installing a second
 server card database. Card artwork, models and localized text still come from the
 client pack. Entirely new mechanics still need matching engine support.
 
-Stock clients continue to receive the stock index, including the separate trial
+Stock clients receive the stock index, including the separate trial
 index. The server compares gameplay definitions rather than merely the Caelum
 login marker. Full/short card names are excluded from this comparison, as the
 client B8 refresh retains those four fields. Different rules keep players apart
@@ -192,7 +191,7 @@ for new sessions without rewriting existing games. Decompressed tables must fit
 bytes. Duplicate IDs, unsupported types and missing/misplaced end markers are
 refused before normal Caelum login resumes.
 
-`teaserv check-caelum-modpacks <zip>...` remains an added-ID diagnostic, not the
+`teaserv check-caelum-modpacks <zip>...` is an added-ID diagnostic, not the
 catalog builder or final compatibility decision. `run-static-tests` exercises the
 strict catalog loader, real Episode III deck validation, names versus gameplay
 changes, pack ordering, encrypted packs, snapshot retention and missing/corrupt
@@ -201,8 +200,8 @@ inputs. Code: `Episode3/CaelumCardMods`, `Episode3/DataIndexes`, `ServerState`,
 
 ### Server modpacks
 
-A server modpack is encrypted and works only on the servers it names (design and
-wire format: Caelum project `pso_ep3_server_modpacks.md`). It is listed in
+A server modpack is encrypted and works only on the servers it names (the Caelum project defines
+the format). It is listed in
 `caelum-modpacks.txt` like any pack; Caelum recognises it from the ZIP.
 
 * **Identity.** Teaserv makes `system/caelum-server-identity.key` on first start
@@ -241,7 +240,7 @@ wire format: Caelum project `pso_ep3_server_modpacks.md`). It is listed in
 Wire extension, native authenticated Episode III sessions only:
 
 * Login 9D/9E bytes at raw offsets `0x1A/0x1B`: `E3 02` advertises mods plus the
-  existing extended media capability. `E3 01` remains media-only; stock zeroes
+  extended media capability. `E3 01` is media-only; stock zeroes
   advertise neither. Proxy and replay sessions never negotiate mods.
 * Server command `F2`, flag `1`: manifest text, with ordinary PSO zero padding.
 * Client command `F2`, flag `2`, empty payload: every pack verified and activated.

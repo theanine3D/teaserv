@@ -1,14 +1,14 @@
 # Clock, schedules, player data, boards and Episode 3 Meseta
 
-This part of the extension API (still API 1) lets a package act on the calendar, remember things per player, rank
-players, and give Episode 3 Meseta. It adds no packet type and no client change: Meseta uses the existing `B7`
+This part of the extension API (API 1) lets a package act on the calendar, remember things per player, rank
+players, and give Episode 3 Meseta. It needs no packet type and no client change: Meseta uses the existing `B7`
 update, so it works for stock Episode 3 clients and for Caelum. Two example packages ship with it: `daily-reward`
 and `player-of-the-period`.
 
 The code is in `src/Extensions/Clock.*`, `PlayerData.*`, `ManagerPlayers.cc` and the runtime. The only call from
 upstream code is one observation in `on_CA_Ep3` (see the [integration map](EXTENSIONS-INTEGRATION.md)).
 
-## New grants
+## Grants
 
 | Grant | Allows |
 | --- | --- |
@@ -17,7 +17,7 @@ upstream code is one observation in `on_CA_Ep3` (see the [integration map](EXTEN
 | `boards` | `extensions.board_add`, `board_get`, `board_top`, `board_reset` |
 | `economy.meseta` | `extensions.meseta_grant` |
 
-`extensions.now()` and the `ep3_battle_ended` event need no new grant (the event needs `events`).
+`extensions.now()` needs no grant, and the `ep3_battle_ended` event needs only `events`.
 
 ## Server settings
 
@@ -45,7 +45,7 @@ number of known Episode 3 accounts, queued grants and registered schedules.
 `extensions.now()` returns a table of integers: `utc` (Unix seconds), `offset_seconds`, `year`, `month`, `day`,
 `hour`, `minute`, `second`, `weekday` (1 = Monday to 7 = Sunday), `yday`, `iso_year`, `iso_week` and `day_number`
 (days since 1970-01-01 in the server's zone). It works everywhere, including initialization. The Lua `os` library
-remains unavailable.
+is unavailable.
 
 Use `day_number` for "once per day" and `iso_year` with `iso_week` for "once per week". The ISO year differs from
 the calendar year around New Year.
@@ -78,7 +78,7 @@ player data, boards, Meseta grants and (with `chat.announce`) announcements work
 
 ## Player keys
 
-Every player context (`ctx`) now has `player_key` when the account is a permanent one: an opaque string, `p`
+Every player context (`ctx`) has `player_key` when the account is a permanent one: an opaque string, `p`
 followed by 24 hexadecimal digits. It is the same for that account in every session and after restarts, and it
 does not reveal the account or Guild Card number. Temporary accounts have no key.
 
@@ -181,8 +181,8 @@ Each player has `slot` (0-3), `is_com`, `name`, and for humans `player_key` (abs
 
 The event fires once per battle, when the battle server decides the result (`Server::set_battle_ended`), for normal
 and tournament games. It does not fire for spectator teams, battle replays, or a result the server cannot decide
-(for example a team with no players). What the server does when a player disconnects in the middle of a battle has
-not been checked with real clients; do not count such results until it has.
+(for example a team with no players). Results of battles in which a player disconnected in the middle are
+unverified; do not count them.
 
 ## Example packages
 
@@ -222,6 +222,3 @@ then run `reload config`, `extensions check` and `extensions reload`.
 - `extension-players-smoke` (`tests/extensions/PlayersSmokeTest.py`, real server, about three minutes): a schedule
   firing on the wall clock, files on disk, the refusal for unknown players, settings validation, restart, and a
   damaged player file.
-
-Not yet checked with real clients: the balance shown after a live grant, the queued-grant message at login, and the
-battle event from an actual match (including a mid-battle disconnect).

@@ -5,9 +5,7 @@ Caelum extra lobby (20-63, see [Caelum modpacks](CAELUM_MODPACKS.md)). The serve
 sends it to every Caelum client in that lobby, also to players who enter later. Stock GameCube/Dolphin clients are
 never sent any of this: in a stock lobby they see and hear nothing of it (and cannot enter the extra lobbies).
 
-Status: implemented on the server and in Caelum (which draws the objects and plays the music; see the Caelum
-project's `pso_ep3_caelum_extension_objects.md`). Each side passes its own tests, and Caelum was checked offline
-with stock models. **No session between a real client and server has been run yet.**
+Caelum draws the objects and plays the music.
 
 Files: `src/CaelumExt.h` (the wire format; the same file as Caelum's `pso_recomp/shared/caelum_ext.h`),
 `src/Extensions/CaelumScenes.*` (the registry; no Newserv types), `src/Extensions/ManagerCaelum.cc` (clients and
@@ -53,7 +51,7 @@ position to one decimal place and the lobby's name and number. The height is exa
 | `bone` | With `attach`: `"root"` (default: the player's position and facing), `"head"` (skeleton node 58, where the game draws head parts), `"head_top"` (node 57) or a node number 0-63. On a bone, `x`/`y`/`z`/`rot_*` are in that node's frame, which turns with the animation; the head node's axes are oblique, so use `upright`. |
 | `upright` | With a bone: the bone gives only the place; the object stays level and faces the player's way (`x`/`y`/`z` in the player's frame). The setting for hats: `{bone = "head", upright = true, y = 1.5}` sits on the head and bobs with it. |
 | `follow` | With the root: a pet. It trails the player (each frame it moves 8% of the way to its place `x`/`z` beside the player), turns the way it moves, and a jump of over 150 units snaps it. |
-| `move_motion` | With `follow`: the motion played while the pet is catching up (more than 2 units away); `motion` otherwise. Caelum (2026-11-29 build and later) cross-fades between the two over a quarter second for chunk (`.nj`) models such as the Episode III creatures; `.gj` models switch at once. |
+| `move_motion` | With `follow`: the motion played while the pet is catching up (more than 2 units away); `motion` otherwise. Caelum cross-fades between the two over a quarter second for chunk (`.nj`) models such as the Episode III creatures; `.gj` models switch at once. |
 
 Attached objects are drawn by the client for each player right after the player's body (the game's
 `DrawAttachedParts`), so they follow the animation exactly and appear in the see-through-walls outline too. In the
@@ -105,20 +103,20 @@ Flags 1-5 are the modpack handshake and 0x10-0x13 voice chat. Bodies are text li
 
 Rules:
 
-- **The client speaks first.** A Caelum from before this channel ends the session when it receives an unknown F2
+- **The client speaks first.** A Caelum without this channel ends the session when it receives an unknown F2
   flag, so the server sends 0x21-0x23 only to a client that sent HELLO, and room state only when HELLO named an
-  ability. A Teaserv from before this channel logs and ignores HELLO.
+  ability. A server without this channel logs and ignores HELLO.
 - A snapshot is the **whole** state of the client's current room and replaces what the client had. The server sends
   one when the client enters any lobby or game (an empty one outside the extra lobbies, which clears the client)
   and to everyone in a lobby when something there changes.
 - `now` lets the client convert the server's times to its own clock.
 - The client drops a snapshot that does not parse and keeps the previous state. Unknown lines and unknown fields
-  are skipped, so later versions can add to the format.
+  are skipped, so the format can be extended.
 - Limits: 64 objects per room; a snapshot body is at most 0x7000 bytes (the server stops adding objects at that
   size, which only very long names reach). 64 objects with every field at its
   longest and a music line take 28,176 bytes (checked by Caelum's `tools/caelum_ext_check.c`).
 - A client receives at most as many objects as its HELLO's `objects=` line says, the earliest placed first. A
-  Caelum from before that line (it holds 16 and refuses a larger snapshot) is sent the first 16.
+  client without that line holds 16 and refuses a larger snapshot, so it is sent the first 16.
 - Caelum loads every extension object into its PC asset memory, not the GameCube's original 24 MiB heaps, so the
   number of objects is not limited by console memory. Objects that use the same BML share one load: twelve
   players with the same hat cost one load. A new file is read once per game tick; objects using a file that is
@@ -179,10 +177,7 @@ Both are spreadsheet files: open one in Excel, LibreOffice Calc or Google Sheets
 as CSV (UTF-8, comma separated). The first row names the columns, in any order and any case; `name` and `model` are
 required. Empty rows and rows whose first cell starts with `#` are skipped; an empty cell (or `-`) takes the default.
 The files follow RFC 4180 as spreadsheets write it: a UTF-8 byte order mark, CRLF or LF line ends, and quoted cells
-with commas, doubled quotes or line breaks are all read correctly. (Before 0.4.0 of the pets package and 0.3.0 of the
-wearhat package the lists were `pets.txt` and `hats.txt` with space-separated columns; they are no longer read.
-Convert an old one by opening it in a spreadsheet with "space" and "tab" as separators, merging separators, deleting
-the `#` comment rows and adding the header row, then saving it as `.csv`.)
+with commas, doubled quotes or line breaks are all read correctly. Space-separated `pets.txt` and `hats.txt` files are not read.
 
 A pet row names the BML, the model in it and which motions are the idle and the walk, since every BML names its
 motions its own way:
@@ -193,7 +188,7 @@ rappy3,Pal Rappy,bm_ene_palrappy_model.bml,re3_pal_lappy.nj,wait_re3_b_base.njm,
 eggman,Dr. Eggman,bm_obj_city_sonic.bml,re_b_eggman_body.nj,wait_eggman_body.njm,,50,moderator
 ```
 
-Motions are `.njm` names. They need not be in the model's BML: Caelum (2026-11-29 build and later) finds a motion in
+Motions are `.njm` names. They need not be in the model's BML: Caelum finds a motion in
 whichever BML holds it, so for an Episode 3 creature such as the Rappy, `wait_re3_b_base.njm` (in
 `bm_ene_rappy_motion.bml`) is enough in the `idle` column.
 
@@ -244,5 +239,3 @@ told when an entry is invalid; the server log names it. See `system/extensions/a
   show, weekday rule, manual start and stop).
 - Caelum: `tools/check_caelum_ext.py` (the two header copies are the same; the parser as the game uses it; Windows
   and Linux).
-
-Not checked: any exchange with a real client (HELLO/WELCOME, snapshots on lobby change, cleanup on unload).
