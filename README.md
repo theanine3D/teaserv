@@ -2,6 +2,8 @@
 
 Teaserv is a fork of Newserv created to enable online mod support for decomp/recomp-based ports of PSO's various versions, such as Caelum (the Episode 3 PC port). Teaserv adds support for voice chat, an opt-in Lua server extension system, as well as a GUI-based admin app. See [extension setup and API](docs/EXTENSIONS.md), [native lobby scenes](docs/EXTENSIONS-SCENES.md), and the [upstream integration map](docs/EXTENSIONS-INTEGRATION.md). Lua extensions are disabled by default. Teaserv should be considered highly experimental; if you want a stock, vanilla experience, newserv is strongly recommended instead.
 
+Many free Lua extensions come pre-packaged wtih Teaserv, such as a pets extension that lets players spawn a pet in the online lobby. For a preview of this in action, see [this video](https://youtu.be/a3FmbNO5Uq8?si=CQU8YjZSjRQywURU&t=243).
+
 This fork builds `teaserv.exe` on Windows and `teaserv` on other platforms, in both extension build modes. Use that executable name in place of `newserv` in the upstream instructions below. The internal CMake target remains `newserv`.
 
 If you need help with Teaserv-specific features, you can submit an [issue](https://github.com/theanine3D/teaserv/issues), or ask for help on [Discord](https://discord.gg/j58wXpf2Ru).
