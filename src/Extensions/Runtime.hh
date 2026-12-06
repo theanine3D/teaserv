@@ -64,6 +64,25 @@ struct MesetaResult {
   int64_t balance = -1; // New balance when granted online, otherwise -1
 };
 
+// Server-side lobby bots (LobbyBots.hh): fake players a package places in public lobbies.
+struct BotSpawnSpec {
+  std::string look; // appearance file in the package's bots/ folder (.psochar or .pso3char)
+  std::string name; // optional; replaces the character's name (1-12 characters)
+  double x = 0, z = 0;
+  double facing = 0; // degrees
+};
+struct BotResult {
+  bool ok = false;
+  std::string status; // "present", "waiting" (joins when a slot is free), or why it failed
+};
+struct BotInfo {
+  std::string key;
+  uint8_t lobby = 0xFF;
+  int64_t lobby_id = 0; // the lobby's ID, as in ctx.lobby_id; 0 when the server has no such lobby
+  bool present = false;
+  double x = 0, z = 0;
+};
+
 struct Host {
   virtual ~Host() = default;
   virtual bool authorized(const Context& context) const = 0;
@@ -119,6 +138,15 @@ struct Host {
     bool is_game = false;
   };
   virtual std::optional<Position> player_position(const Context&) const { return std::nullopt; }
+  // Lobby bots, owned by the calling package and named by key. lobby is a public lobby number (see CaelumScenes).
+  virtual BotResult bot_spawn(const std::string&, uint8_t, const std::string&, const BotSpawnSpec&) { return {false, "unavailable"}; }
+  virtual BotResult bot_move(const std::string&, const std::string&, double, double, bool) { return {false, "unavailable"}; }
+  virtual BotResult bot_face(const std::string&, const std::string&, double) { return {false, "unavailable"}; }
+  virtual BotResult bot_say(const std::string&, const std::string&, const std::string&) { return {false, "unavailable"}; }
+  virtual bool bot_remove(const std::string&, const std::string&) { return false; }
+  virtual std::vector<BotInfo> bot_list(const std::string&) const { return {}; }
+  // Saves the live caller's character as the package's bots/<key>.psochar
+  virtual BotResult bot_save_look(const std::string&, const Context&, const std::string&) { return {false, "unavailable"}; }
 };
 
 struct Package {
@@ -188,6 +216,8 @@ public:
   void emit(const std::string& event, Context context);
   void emit_game(const std::string& event, const GameSnapshot& snapshot);
   void emit_quest_acknowledgement(const QuestLoadAcknowledgement& snapshot);
+  // Plain lobby chat from a player, for packages with the chat.read grant: handlers get (ctx, text).
+  void emit_chat(Context context, const std::string& text);
   // Metadata-only events under extension (service) authority: no player context.
   void emit_info(const std::string& event, const InfoTable& info);
   // Run every schedule matching this minute. The host calls it once per minute.
@@ -341,6 +371,15 @@ private:
   int caelum_listeners(lua_State* L);
   int caelum_lobby(lua_State* L);
   int position(lua_State* L);
+  uint8_t bot_lobby_arg(lua_State* L, int index);
+  std::string bot_key_arg(lua_State* L, int index);
+  int bot_spawn(lua_State* L);
+  int bot_move(lua_State* L);
+  int bot_face(lua_State* L);
+  int bot_say(lua_State* L);
+  int bot_remove(lua_State* L);
+  int bot_list(lua_State* L);
+  int bot_save_look(lua_State* L);
 };
 
 } // namespace teaserv::extensions

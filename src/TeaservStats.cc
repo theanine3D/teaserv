@@ -157,7 +157,7 @@ asio::awaitable<std::deque<std::string>> stats_command(ShellCommand::Args& args)
   auto lobbies_json = phosg::JSON::list();
   auto games_json = phosg::JSON::list();
   for (const auto& [_, l] : s.id_to_lobby) {
-    size_t count = l->count_clients();
+    size_t count = l->count_human_clients();
     if (l->is_game()) {
       games_json.emplace_back(phosg::JSON::dict({
           {"id", l->lobby_id},

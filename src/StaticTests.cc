@@ -19,6 +19,9 @@
 #include <phosg/Hash.hh>
 #include <phosg/Time.hh>
 #include "Client.hh"
+#include "Lobby.hh"
+#include "LobbyBots.hh"
+#include "SaveFileFormats.hh"
 #include "GameServer.hh"
 #include "ServerState.hh"
 #include "SendCommands.hh"
@@ -748,5 +751,192 @@ void run_static_tests() {
   expect_eq(Episode3::encode_lobby_media_body(4, 0, "").size(), 12);
   expect_raises(std::runtime_error, [] { Episode3::encode_lobby_media_body(1, 1, std::string(0x7BF1, 'x')); });
   expect_raises(std::runtime_error, [] { Episode3::encode_lobby_media_body(4, 0, "x"); });
+  phosg::log_info_f("-- Lobby bots (slots, leader, eviction, dropped packets, chat, looks)");
+  {
+    auto state = std::make_shared<CardCatalogTestState>();
+    state->io_context = std::make_shared<asio::io_context>(1);
+    state->data = std::make_shared<DataIndex>();
+    auto game_server = std::make_shared<GameServer>(state);
+    state->game_server = game_server;
+    auto make_character = [](const std::string& name) {
+      auto ch = std::make_shared<PSOBBCharacterFile>();
+      ch->disp.visual.name.encode(name, Language::ENGLISH);
+      return ch;
+    };
+    auto make_lobby = [&](uint32_t id) {
+      auto l = std::make_shared<Lobby>(state, id, false);
+      l->set_flag(Lobby::Flag::PUBLIC);
+      l->set_flag(Lobby::Flag::PERSISTENT);
+      l->allow_version(Version::GC_EP3);
+      l->max_clients = 12;
+      l->block = 1;
+      return l;
+    };
+    std::vector<std::shared_ptr<CardCatalogTestChannel>> channels;
+    auto make_player = [&](uint32_t guild_card_number) {
+      auto channel = std::make_shared<CardCatalogTestChannel>(Version::GC_EP3);
+      auto c = std::make_shared<Client>(game_server, channel, ServerBehavior::GAME_SERVER);
+      c->login = std::make_shared<Login>();
+      c->login->account = std::make_shared<Account>();
+      c->login->account->account_id = guild_card_number;
+      c->set_lobby_bot_character(make_character(std::format("P{}", guild_card_number)));
+      channels.emplace_back(channel);
+      return std::make_pair(c, channel);
+    };
+    // GC packets: command, flag, size (LE16), then the body
+    auto count_packets = [](const CardCatalogTestChannel& ch, uint8_t command, int subcommand, int flag) {
+      size_t count = 0;
+      for (const auto& p : ch.packets) {
+        if ((p.size() >= 4) && (static_cast<uint8_t>(p[0]) == command) &&
+            ((flag < 0) || (static_cast<uint8_t>(p[1]) == flag)) &&
+            ((subcommand < 0) || ((p.size() >= 8) && (static_cast<uint8_t>(p[4]) == subcommand)))) {
+          count++;
+        }
+      }
+      return count;
+    };
+    auto look = make_character("Guide");
+
+    // A bot in an empty lobby takes slot 0 but never leads: the first player becomes leader
+    auto lobby = make_lobby(1);
+    auto bot = lobby_bots::create(state, look, 0x7E000001, "", true);
+    expect(bot->is_lobby_bot);
+    expect(bot->version() == Version::GC_EP3);
+    expect(lobby_bots::lobby_has_room(*lobby));
+    expect(lobby_bots::place(lobby, bot, 10.0f, -5.0f, 0x4000));
+    expect(!lobby_bots::place(lobby, bot, 0.0f, 0.0f, 0)); // already in a lobby
+    expect_eq(bot->lobby_client_id, 0);
+    auto [first, first_channel] = make_player(1001);
+    lobby->add_client(first);
+    expect_eq(first->lobby_client_id, 1);
+    expect_eq(lobby->leader_id, 1);
+    expect_eq(lobby->count_clients(), 2);
+    expect_eq(lobby->count_human_clients(), 1);
+    expect_eq(lobby->count_lobby_bots(), 1);
+
+    // A new arrival's floor announcement (6x1F) is answered with each bot's position (6x20)
+    lobby_bots::answer_floor_announcement(first);
+    expect_eq(count_packets(*first_channel, 0x60, 0x20, -1), 1);
+    const auto& position = first_channel->packets.back();
+    expect_eq(static_cast<uint8_t>(position[6]), bot->lobby_client_id);
+
+    // Movement and facing go to players, numbered for their version
+    lobby_bots::move(bot, 20.0f, 30.0f, false);
+    lobby_bots::move(bot, 25.0f, 35.0f, true);
+    lobby_bots::face(bot, lobby_bots::angle_from_degrees(90.0));
+    expect_eq(count_packets(*first_channel, 0x60, 0x40, -1), 1);
+    expect_eq(count_packets(*first_channel, 0x60, 0x42, -1), 1);
+    expect_eq(count_packets(*first_channel, 0x60, 0x3E, -1), 1);
+    expect_eq(bot->lobby_bot_angle, 0x4000);
+    expect_eq(lobby_bots::angle_from_degrees(-90.0), 0xC000);
+    expect_eq(lobby_bots::angle_from_degrees(720.0), 0);
+
+    // Bot chat comes from its Guild Card number; control characters are dropped
+    lobby_bots::say(bot, "Hello\tthere");
+    expect_eq(count_packets(*first_channel, 0x06, -1, -1), 1);
+    const auto& chat = first_channel->packets.back();
+    expect_eq(phosg::StringReader(chat).pget_u32l(8), 0x7E000001);
+    expect(chat.find("Hellothere") != std::string::npos);
+    expect(chat.find("Guide") != std::string::npos);
+    lobby_bots::say(bot, std::string(300, 'a'));
+    expect(first_channel->packets.back().size() < 4 + 8 + 16 + lobby_bots::MAX_TEXT_BYTES + 8); // cut to 120 bytes
+
+    // Everything sent to a bot is discarded, and lookups by name or Guild Card number skip it
+    auto bot_channel = std::static_pointer_cast<LobbyBotChannel>(bot->channel);
+    size_t discarded = bot_channel->discarded_commands();
+    send_text_message(bot, "hi");
+    send_chat_message(bot, 1001, "P1001", "hello bot", 0);
+    expect_eq(bot_channel->discarded_commands(), discarded + 2);
+    expect(bot->channel->connected());
+    expect_raises(std::out_of_range, [&] { lobby->find_client(nullptr, 0x7E000001); });
+    std::string guide = "Guide";
+    expect_raises(std::out_of_range, [&] { lobby->find_client(&guide, 0); });
+    expect(lobby->find_client(nullptr, 1001) == first);
+
+    // The leader stays human when the leader leaves: with no other player, no bot takes over
+    lobby->remove_client(first);
+    expect(lobby->leader_id != bot->lobby_client_id || lobby->count_human_clients() == 0);
+    lobby->add_client(first);
+    expect_eq(lobby->leader_id, first->lobby_client_id);
+
+    // A lobby full apart from its bot still takes a player: the bot gives up its slot and the others see it leave
+    std::vector<std::shared_ptr<Client>> crowd{first};
+    std::vector<std::shared_ptr<CardCatalogTestChannel>> crowd_channels{first_channel};
+    for (uint32_t z = 0; z < 10; z++) {
+      auto [c, ch] = make_player(2000 + z);
+      lobby->add_client(c);
+      crowd.emplace_back(c);
+      crowd_channels.emplace_back(ch);
+    }
+    expect_eq(lobby->count_clients(), 12);
+    expect(!lobby_bots::lobby_has_room(*lobby));
+    auto [late, late_channel] = make_player(3000);
+    expect(lobby->join_error_for_client(late, nullptr) == Lobby::JoinError::ALLOWED);
+    uint8_t bot_slot = bot->lobby_client_id;
+    lobby->add_client(late);
+    expect(!bot->lobby.lock());
+    expect_eq(lobby->count_lobby_bots(), 0);
+    expect_eq(late->lobby_client_id, bot_slot);
+    expect_eq(count_packets(*crowd_channels[1], 0x69, -1, bot_slot), 1);
+    // Now full of players: the next one is refused, and the bot cannot come back until someone leaves
+    auto [extra, extra_channel] = make_player(3001);
+    expect(lobby->join_error_for_client(extra, nullptr) == Lobby::JoinError::FULL);
+    expect(!lobby_bots::place(lobby, bot, 0.0f, 0.0f, 0));
+    lobby->remove_client(crowd.back());
+    expect(lobby_bots::place(lobby, bot, 0.0f, 0.0f, 0));
+    expect_eq(lobby->count_lobby_bots(), 1);
+
+    // At most two bots per lobby, never in games
+    auto quiet = make_lobby(2);
+    auto bot2 = lobby_bots::create(state, look, 0x7E000002, "Second", false);
+    auto bot3 = lobby_bots::create(state, look, 0x7E000003, "", false);
+    auto bot4 = lobby_bots::create(state, look, 0x7E000004, "", false);
+    expect(bot2->version() == Version::GC_V3);
+    expect_eq(bot2->character_file()->disp.visual.name.decode(Language::ENGLISH), "Second");
+    expect_eq(look->disp.visual.name.decode(Language::ENGLISH), "Guide"); // the shared look is not changed
+    expect(lobby_bots::place(quiet, bot2, 0.0f, 0.0f, 0));
+    expect(lobby_bots::place(quiet, bot3, 0.0f, 0.0f, 0));
+    expect(!lobby_bots::place(quiet, bot4, 0.0f, 0.0f, 0));
+    auto game = std::make_shared<Lobby>(state, 3, true);
+    game->set_flag(Lobby::Flag::PUBLIC);
+    game->max_clients = 4;
+    expect(!lobby_bots::lobby_has_room(*game));
+    lobby_bots::remove(bot3);
+    expect(!bot3->lobby.lock());
+    expect_eq(quiet->count_lobby_bots(), 1);
+
+    // An administrator's disconnect calls the hook once, after the current turn of the event loop
+    size_t kicks = 0;
+    std::static_pointer_cast<LobbyBotChannel>(bot2->channel)->set_on_disconnect([&kicks]() { kicks++; });
+    bot2->channel->disconnect();
+    bot2->channel->disconnect();
+    expect_eq(kicks, 0);
+    state->io_context->poll(); // ready handlers only: the players' ping timers stay pending
+    expect_eq(kicks, 1);
+    expect(!bot2->channel->connected());
+
+    // Appearance files: a .psochar round trip; bad files are refused
+    auto dir = std::filesystem::temp_directory_path() / std::format("teaserv-lobby-bots-{}", phosg::now());
+    expect(std::filesystem::create_directories(dir));
+    try {
+      auto good = (dir / "guide.psochar").string();
+      lobby_bots::save_look(good, *look);
+      expect_eq(lobby_bots::load_look(good)->disp.visual.name.decode(Language::ENGLISH), "Guide");
+      auto bad_class = std::make_shared<PSOBBCharacterFile>(*look);
+      bad_class->disp.visual.sh.char_class = 12;
+      expect_raises(std::runtime_error, [&] { lobby_bots::check_look(*bad_class); });
+      expect_raises(std::runtime_error, [&] { lobby_bots::check_look(PSOBBCharacterFile()); }); // no name
+      auto short_file = (dir / "short.psochar").string();
+      phosg::save_file(short_file, std::string(100, '\0'));
+      expect_raises(std::runtime_error, [&] { lobby_bots::load_look(short_file); });
+      expect_raises(std::runtime_error, [&] { lobby_bots::load_look((dir / "missing.psochar").string()); });
+      expect_raises(std::runtime_error, [&] { lobby_bots::load_look((dir / "guide.gci").string()); });
+    } catch (...) {
+      std::filesystem::remove_all(dir);
+      throw;
+    }
+    std::filesystem::remove_all(dir);
+  }
+
   phosg::log_info_f("-- All static tests passed");
 }

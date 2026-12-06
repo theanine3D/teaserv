@@ -64,6 +64,11 @@ add_test(NAME extension-player-data COMMAND extension-player-data-tests
     ${CMAKE_CURRENT_SOURCE_DIR}/../../system/extensions/daily-reward/main.lua
     ${CMAKE_CURRENT_SOURCE_DIR}/../../system/extensions/player-of-the-period/main.lua)
 
+add_executable(extension-lobby-bot-tests ../../tests/extensions/LobbyBotTest.cc)
+target_link_libraries(extension-lobby-bot-tests PRIVATE teaserv-extension-runtime)
+add_test(NAME extension-lobby-bots COMMAND extension-lobby-bot-tests
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../system/extensions/lobby-bot/main.lua)
+
 add_executable(extension-caelum-scene-tests ../../tests/extensions/CaelumScenesTest.cc)
 target_link_libraries(extension-caelum-scene-tests PRIVATE teaserv-extension-runtime)
 add_test(NAME extension-caelum-scenes COMMAND extension-caelum-scene-tests

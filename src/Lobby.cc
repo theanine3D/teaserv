@@ -340,7 +340,7 @@ void Lobby::reassign_leader_on_client_departure(size_t leaving_client_index) {
     if (x == leaving_client_index) {
       continue;
     }
-    if (this->clients[x]) {
+    if (this->clients[x] && !this->clients[x]->is_lobby_bot) {
       this->leader_id = x;
       // PSO GC's behavior is to reload the ItemPT and ItemRT tables only when the player returns to the city (Pioneer
       // 2 or Lab). This means the game's effective section ID should only change after the new leader is assigned, and
@@ -380,6 +380,27 @@ size_t Lobby::count_clients() const {
   return ret;
 }
 
+size_t Lobby::count_human_clients() const {
+  size_t ret = 0;
+  for (size_t x = 0; x < this->max_clients; x++) {
+    if (this->clients[x] && !this->clients[x]->is_lobby_bot) {
+      ret++;
+    }
+  }
+  return ret;
+}
+
+size_t Lobby::count_lobby_bots() const {
+  return this->count_clients() - this->count_human_clients();
+}
+
+void Lobby::evict_lobby_bot(std::shared_ptr<Client> bot) {
+  uint8_t bot_client_id = bot->lobby_client_id;
+  this->remove_client(bot);
+  this->log.info_f("Lobby bot {:X} gave up slot {} to a joining player", bot->id, bot_client_id);
+  send_player_leave_notification(this->shared_from_this(), bot_client_id);
+}
+
 bool Lobby::any_v1_clients_present() const {
   for (size_t x = 0; x < this->max_clients; x++) {
     if (this->clients[x] && is_v1(this->clients[x]->version())) {
@@ -396,6 +417,28 @@ void Lobby::add_client(std::shared_ptr<Client> c, ssize_t required_client_id) {
 
   ssize_t index;
   ssize_t min_client_id = this->check_flag(Lobby::Flag::IS_SPECTATOR_TEAM) ? 4 : 0;
+
+  // A lobby bot gives up its slot when a player needs it: the required slot, or the last free one
+  if (!c->is_lobby_bot) {
+    if (required_client_id >= 0) {
+      auto occupant = this->clients.at(required_client_id);
+      if (occupant && occupant->is_lobby_bot) {
+        this->evict_lobby_bot(occupant);
+      }
+    } else {
+      bool any_free = false;
+      for (ssize_t z = min_client_id; z < static_cast<ssize_t>(this->max_clients); z++) {
+        any_free |= !this->clients[z];
+      }
+      for (ssize_t z = this->max_clients - 1; !any_free && (z >= min_client_id); z--) {
+        auto occupant = this->clients[z];
+        if (occupant && occupant->is_lobby_bot) {
+          this->evict_lobby_bot(occupant);
+          any_free = true;
+        }
+      }
+    }
+  }
 
   if (required_client_id >= 0) {
     if (this->clients.at(required_client_id).get()) {
@@ -431,14 +474,14 @@ void Lobby::add_client(std::shared_ptr<Client> c, ssize_t required_client_id) {
   c->ep3_game_metadata_text.clear();
   c->lobby_arrow_color = 0;
 
-  // If there's no one else in the lobby, set the leader id as well
+  // If there's no one else in the lobby, set the leader id as well. Lobby bots never lead and do not count here.
   size_t leader_index;
   for (leader_index = 0; leader_index < this->max_clients; leader_index++) {
-    if (this->clients[leader_index] && (this->clients[leader_index] != c)) {
+    if (this->clients[leader_index] && (this->clients[leader_index] != c) && !this->clients[leader_index]->is_lobby_bot) {
       break;
     }
   }
-  if (leader_index >= this->max_clients) {
+  if ((leader_index >= this->max_clients) && !c->is_lobby_bot) {
     this->leader_id = c->lobby_client_id;
     this->create_item_creator();
   }
@@ -587,7 +630,7 @@ void Lobby::move_client_to_lobby(std::shared_ptr<Lobby> dest_lobby, std::shared_
   } else {
     ssize_t min_client_id = this->check_flag(Lobby::Flag::IS_SPECTATOR_TEAM) ? 4 : 0;
     size_t available_slots = dest_lobby->max_clients - min_client_id;
-    if (dest_lobby->count_clients() >= available_slots) {
+    if (dest_lobby->count_human_clients() >= available_slots) {
       throw std::out_of_range("no space left in lobby");
     }
   }
@@ -599,7 +642,7 @@ void Lobby::move_client_to_lobby(std::shared_ptr<Lobby> dest_lobby, std::shared_
 std::shared_ptr<Client> Lobby::find_client(const std::string* identifier, uint64_t account_id) {
   for (size_t x = 0; x < this->max_clients; x++) {
     auto lc = this->clients[x];
-    if (!lc) {
+    if (!lc || lc->is_lobby_bot) { // Lobby bots cannot be whispered to, sent mail, kicked or looked up
       continue;
     }
     if (account_id && lc->login && (lc->login->account->account_id == account_id)) {
@@ -614,7 +657,7 @@ std::shared_ptr<Client> Lobby::find_client(const std::string* identifier, uint64
 }
 
 Lobby::JoinError Lobby::join_error_for_client(std::shared_ptr<Client> c, const std::string* password) const {
-  if (this->count_clients() >= this->max_clients) {
+  if (this->count_human_clients() >= this->max_clients) {
     return JoinError::FULL;
   }
   // A stock client would load a scene it does not have; debug access does not lift this.

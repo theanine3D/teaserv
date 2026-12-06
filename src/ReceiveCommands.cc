@@ -3880,6 +3880,13 @@ static asio::awaitable<void> on_06(std::shared_ptr<Client> c, Channel::Message& 
       l->log.warning_f("Failed to encode chat message for battle record: {}", e.what());
     }
   }
+
+#ifdef NEWSERV_ENABLE_EXTENSIONS
+  // Extensions with the chat.read grant see plain lobby chat: never game chat, team or private chat, or commands
+  if (s->extensions && !l->is_game() && !private_flags) {
+    s->extensions->lobby_chat(c, l, text);
+  }
+#endif
 }
 
 static asio::awaitable<void> on_E0_BB(std::shared_ptr<Client> c, Channel::Message& msg) {

@@ -1,0 +1,4 @@
+key,match,trigger,reply
+*,contains,hello,"Hello, {name}!"
+*,contains,hi bot,"Hi, {name}!"
+guide,exact,help,Type $help to see the chat commands.

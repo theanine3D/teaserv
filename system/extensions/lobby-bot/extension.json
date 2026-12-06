@@ -1,0 +1,14 @@
+{
+  "id": "lobby-bot",
+  "name": "Lobby bots",
+  "description": "Server-side fake players that stand in public lobbies, wander around, say idle lines and answer chat. Every client version sees them as normal players. The bots come from bots.csv, lines.csv and responses.csv (spreadsheet files in the package folder); their looks are copied from a player with $botlook.",
+  "version": "0.1.0",
+  "api_version": 1,
+  "entry": "main.lua",
+  "permissions": ["commands", "chat.reply", "events", "schedule", "storage", "lobby.read", "bots", "chat.read"],
+  "dependencies": [],
+  "data_files": ["bots.csv", "lines.csv", "responses.csv"],
+  "settings": {
+    "reply_delay_ms": {"type": "integer", "label": "Reply delay", "description": "Milliseconds a bot waits before it answers a chat line.", "default": 900, "min": 50, "max": 10000}
+  }
+}

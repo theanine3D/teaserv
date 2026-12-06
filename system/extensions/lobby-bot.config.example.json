@@ -1,0 +1,14 @@
+{
+  "Extensions": {
+    "Enabled": true,
+    "Packages": [
+      {
+        "id": "lobby-bot",
+        "grants": ["commands", "chat.reply", "events", "schedule", "storage", "lobby.read", "bots", "chat.read"],
+        "Settings": {
+          "reply_delay_ms": 900
+        }
+      }
+    ]
+  }
+}

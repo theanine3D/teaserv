@@ -51,6 +51,8 @@ public:
   std::deque<std::string> economy_info() const;
   // Caelum extension channel (ManagerCaelum.cc): a client's F2 flag 0x20-0x2F.
   void caelum_ext_message(std::shared_ptr<Client> client, uint8_t flag, const std::string& data);
+  // Plain lobby chat from a player (ReceiveCommands on_06): the "chat" event for packages with chat.read.
+  void lobby_chat(std::shared_ptr<Client> client, std::shared_ptr<Lobby> lobby, const std::string& text);
 
 private:
   explicit Manager(std::shared_ptr<ServerState> server);
@@ -123,6 +125,31 @@ private:
   void caelum_sync_lobby(uint8_t number);
   void caelum_cleanup_owner(const std::string& owner);
   std::string caelum_info() const;
+  // Lobby bots (ManagerBots.cc)
+  struct LobbyBot {
+    std::string owner;
+    std::string key;
+    uint8_t lobby = 0xFF;
+    std::shared_ptr<Client> client;
+    double x = 0, z = 0;
+    uint16_t angle = 0;
+    bool kicked = false; // an administrator removed it; it stays out until the package spawns it again
+    std::chrono::steady_clock::time_point last_move{};
+    std::chrono::steady_clock::time_point last_say{};
+    std::chrono::steady_clock::time_point reshow_at{};
+  };
+  struct ChatWindow {
+    std::chrono::steady_clock::time_point start{};
+    size_t count = 0;
+  };
+  std::map<std::string, LobbyBot> lobby_bots; // By owner + "/" + key
+  std::map<uint64_t, ChatWindow> chat_windows; // By session ID
+  void bots_tick();
+  void bots_cleanup_owner(const std::string& owner);
+  void bots_remove_all();
+  void bot_kicked(uint64_t client_id);
+  uint32_t bot_guild_card_number(const std::string& owner, const std::string& key) const;
+  std::string bots_info() const;
 
   Context context_for(std::shared_ptr<Client> client, std::shared_ptr<Lobby> lobby) const;
   std::shared_ptr<Client> live_client(const Context& context) const;
@@ -172,6 +199,13 @@ private:
   std::optional<std::string> caelum_lobby_name(uint8_t lobby) const override;
   std::optional<Position> player_position(const Context& context) const override;
   std::shared_ptr<Lobby> public_lobby(uint8_t number) const;
+  BotResult bot_spawn(const std::string& owner, uint8_t lobby, const std::string& key, const BotSpawnSpec& spec) override;
+  BotResult bot_move(const std::string& owner, const std::string& key, double x, double z, bool run) override;
+  BotResult bot_face(const std::string& owner, const std::string& key, double degrees) override;
+  BotResult bot_say(const std::string& owner, const std::string& key, const std::string& text) override;
+  bool bot_remove(const std::string& owner, const std::string& key) override;
+  std::vector<BotInfo> bot_list(const std::string& owner) const override;
+  BotResult bot_save_look(const std::string& owner, const Context& context, const std::string& key) override;
 };
 
 } // namespace teaserv::extensions

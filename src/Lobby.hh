@@ -231,11 +231,16 @@ struct Lobby : public std::enable_shared_from_this<Lobby> {
 
   void reassign_leader_on_client_departure(size_t leaving_client_id);
   size_t count_clients() const;
+  // Like count_clients, but without lobby bots (Client::is_lobby_bot). A bot gives up its slot to a joining player.
+  size_t count_human_clients() const;
+  size_t count_lobby_bots() const;
   bool any_v1_clients_present() const;
   bool any_client_loading() const;
 
   void add_client(std::shared_ptr<Client> c, ssize_t required_client_id = -1);
   void remove_client(std::shared_ptr<Client> c);
+  // Removes a lobby bot and tells everyone else in the lobby that it left
+  void evict_lobby_bot(std::shared_ptr<Client> bot);
 
   void move_client_to_lobby(
       std::shared_ptr<Lobby> dest_lobby, std::shared_ptr<Client> c, ssize_t required_client_id = -1);

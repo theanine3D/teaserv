@@ -269,6 +269,7 @@ std::shared_ptr<Manager> Manager::create(std::shared_ptr<ServerState> server) {
 
 Manager::~Manager() {
   this->timer.cancel();
+  this->bots_remove_all(); // Players still connected see the bots leave
   for (auto it = this->package_order.rbegin(); it != this->package_order.rend(); ++it) {
     auto runtime = this->packages.find(*it);
     if (runtime != this->packages.end()) this->notify_lifecycle(*runtime->second, false, "shutdown");
@@ -365,7 +366,7 @@ std::deque<std::string> Manager::stage_config(bool activate, const std::string& 
         }
         static const std::set<std::string> known_grants{
             "commands", "commands.read", "events", "timers", "storage", "chat.reply", "chat.broadcast", "chat.whisper", "chat.announce", "scene.media", "scene.event", "lobby.read",
-            "schedule", "players.store", "boards", "economy.meseta", "caelum.scene"};
+            "schedule", "players.store", "boards", "economy.meseta", "caelum.scene", "bots", "chat.read"};
         std::set<std::string> grants;
         for (const auto& grant : entry->at("grants").as_list()) {
           auto name = grant->as_string();
@@ -573,6 +574,7 @@ std::deque<std::string> Manager::describe() const {
       this->scenes_enabled ? "enabled" : "disabled", this->scenes.object_count(), this->experimental_models ? "enabled" : "disabled"));
   for (auto& line : this->economy_info()) lines.emplace_back(std::move(line));
   lines.emplace_back(this->caelum_info());
+  lines.emplace_back(this->bots_info());
   if (!this->last_reload_error.empty()) lines.emplace_back("Last reload failure: " + this->last_reload_error);
   if (!this->last_check_error.empty()) lines.emplace_back("Last check failure: " + this->last_check_error);
   return lines;
@@ -1000,6 +1002,7 @@ void Manager::disconnected(uint64_t client_id) {
   this->login_notices.erase(client_id);
   this->caelum_peers.erase(client_id);
   this->caelum_detach(client_id);
+  this->chat_windows.erase(client_id);
   for (auto& [id, runtime] : this->packages) {
     (void)id;
     runtime->cancel_client(client_id);
@@ -1211,6 +1214,7 @@ void Manager::cleanup_scene_owner(const std::string& owner) {
   auto affected = this->scenes.remove_owner(owner);
   this->dirty_scene_lobbies.insert(affected.begin(), affected.end());
   this->caelum_cleanup_owner(owner);
+  this->bots_cleanup_owner(owner);
 }
 
 SceneCapabilities Manager::scene_capabilities(const Context& context) const {
@@ -1293,6 +1297,11 @@ void Manager::schedule_tick() {
       manager->expire_scenes(); // Independent of the creating player's presence or authority.
     } catch (const std::exception& e) {
       manager->log("scenes", e.what());
+    }
+    try {
+      manager->bots_tick();
+    } catch (const std::exception& e) {
+      manager->log("bots", e.what());
     }
     auto start = std::chrono::steady_clock::now();
     std::vector<Runtime*> runtimes;

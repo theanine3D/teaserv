@@ -10,6 +10,7 @@ extern "C" {
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <ctime>
 #include <cstdio>
 #include <cstdlib>
@@ -286,6 +287,17 @@ void Runtime::emit_game(const std::string& event, const GameSnapshot& snapshot) 
     throw std::runtime_error("quest observation requires an assigned quest");
   }
   this->emit_game_observation(event, snapshot, nullptr);
+}
+
+void Runtime::emit_chat(Context context, const std::string& text) {
+  auto it = this->events.find("chat");
+  if (this->staging || !this->active || it == this->events.end() || !this->package.grants.count("chat.read")) return;
+  context.permission = "everyone";
+  auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(CALLBACK_TIME_BUDGET_MS);
+  for (int ref : it->second) {
+    if (!this->active || std::chrono::steady_clock::now() >= end) break;
+    this->call(ref, context, text, nullptr, true);
+  }
 }
 
 void Runtime::emit_quest_acknowledgement(const QuestLoadAcknowledgement& snapshot) {
@@ -656,6 +668,13 @@ int Runtime::initialize(lua_State* L) {
       {"caelum_listeners", api<&Runtime::caelum_listeners>},
       {"caelum_lobby", api<&Runtime::caelum_lobby>},
       {"position", api<&Runtime::position>},
+      {"bot_spawn", api<&Runtime::bot_spawn>},
+      {"bot_move", api<&Runtime::bot_move>},
+      {"bot_face", api<&Runtime::bot_face>},
+      {"bot_say", api<&Runtime::bot_say>},
+      {"bot_remove", api<&Runtime::bot_remove>},
+      {"bot_list", api<&Runtime::bot_list>},
+      {"bot_save_look", api<&Runtime::bot_save_look>},
       {nullptr, nullptr}};
   luaL_setfuncs(L, functions, 0);
   lua_setglobal(L, "extensions");
@@ -923,8 +942,12 @@ int Runtime::register_event(lua_State* L) {
           std::strcmp(name, "package_load") && std::strcmp(name, "package_unload") &&
           std::strcmp(name, "game_opened") && std::strcmp(name, "game_closed") &&
           std::strcmp(name, "quest_assigned") && std::strcmp(name, "quest_map_loaded") && std::strcmp(name, "quest_load_acknowledged") &&
-          std::strcmp(name, "quest_join_acknowledged") && std::strcmp(name, "ep3_battle_ended"))) {
+          std::strcmp(name, "quest_join_acknowledged") && std::strcmp(name, "ep3_battle_ended") &&
+          std::strcmp(name, "chat"))) {
     throw std::runtime_error("on expects a supported event and an initialization-time function");
+  }
+  if (!std::strcmp(name, "chat")) {
+    this->require_grant("chat.read");
   }
   size_t count = 0;
   for (const auto& [event, refs] : this->events) {
@@ -1825,6 +1848,164 @@ int Runtime::position(lua_State* L) {
     lua_setfield(L, -2, "lobby_name");
   }
   return 1;
+}
+
+uint8_t Runtime::bot_lobby_arg(lua_State* L, int index) {
+  // A public lobby: its number (0-63) or its menu name. A name the server does not have gives NO_LOBBY.
+  if (lua_type(L, index) == LUA_TSTRING) {
+    std::string name = string_arg(L, index, 64);
+    return name.empty() ? CaelumScenes::NO_LOBBY : this->host.caelum_lobby_named(name);
+  }
+  if (!lua_isinteger(L, index)) throw std::runtime_error("expected a lobby number or a lobby name");
+  lua_Integer lobby = lua_tointeger(L, index);
+  if (lobby < CaelumScenes::FIRST_LOBBY || lobby > CaelumScenes::LAST_LOBBY) {
+    throw std::runtime_error("lobby numbers are 0..63");
+  }
+  return static_cast<uint8_t>(lobby);
+}
+
+std::string Runtime::bot_key_arg(lua_State* L, int index) {
+  std::string key = string_arg(L, index, 32);
+  if (!valid_name(key)) throw std::runtime_error("bot keys are 1-32 characters of a-z 0-9 - _");
+  return key;
+}
+
+namespace {
+double finite_arg(lua_State* L, int index, const char* what) {
+  if (lua_type(L, index) != LUA_TNUMBER) throw std::runtime_error(std::string(what) + " must be a number");
+  double value = lua_tonumber(L, index);
+  if (!std::isfinite(value) || std::fabs(value) > 100000.0) throw std::runtime_error(std::string(what) + " is out of range");
+  return value;
+}
+} // namespace
+
+int Runtime::bot_spawn(lua_State* L) {
+  // bot_spawn(lobby, key, {look=, name=, x=, z=, facing=}) -> ok, status
+  this->require_grant("bots");
+  this->require_context(false);
+  if (this->lifecycle == Lifecycle::UNLOAD) throw std::runtime_error("bots cannot be added during package unload");
+  uint8_t lobby = this->bot_lobby_arg(L, 1);
+  std::string key = this->bot_key_arg(L, 2);
+  if (lua_type(L, 3) != LUA_TTABLE) throw std::runtime_error("bot_spawn expects a lobby, a key, and a table");
+  static const std::set<std::string> keys{"look", "name", "x", "z", "facing"};
+  lua_pushnil(L);
+  while (lua_next(L, 3)) {
+    if (lua_type(L, -2) != LUA_TSTRING || !keys.count(string_arg(L, -2, 32))) {
+      throw std::runtime_error("unknown bot_spawn field");
+    }
+    lua_pop(L, 1);
+  }
+  BotSpawnSpec spec;
+  lua_pushliteral(L, "look");
+  lua_rawget(L, 3);
+  spec.look = string_arg(L, -1, 64);
+  lua_pop(L, 1);
+  lua_pushliteral(L, "name");
+  lua_rawget(L, 3);
+  if (!lua_isnil(L, -1)) spec.name = string_arg(L, -1, 48);
+  lua_pop(L, 1);
+  const std::pair<const char*, double*> fields[] = {{"x", &spec.x}, {"z", &spec.z}, {"facing", &spec.facing}};
+  for (const auto& [field, out] : fields) {
+    lua_pushstring(L, field);
+    lua_rawget(L, 3);
+    if (!lua_isnil(L, -1)) *out = finite_arg(L, -1, field);
+    lua_pop(L, 1);
+  }
+  auto result = this->host.bot_spawn(this->id(), lobby, key, spec);
+  lua_pushboolean(L, result.ok);
+  lua_pushlstring(L, result.status.data(), result.status.size());
+  return 2;
+}
+
+int Runtime::bot_move(lua_State* L) {
+  // bot_move(key, x, z [, run]) -> ok, status
+  this->require_grant("bots");
+  this->require_context(false);
+  std::string key = this->bot_key_arg(L, 1);
+  double x = finite_arg(L, 2, "x");
+  double z = finite_arg(L, 3, "z");
+  bool run = false;
+  if (!lua_isnoneornil(L, 4)) {
+    if (lua_type(L, 4) != LUA_TBOOLEAN) throw std::runtime_error("bot_move run must be a boolean");
+    run = lua_toboolean(L, 4);
+  }
+  auto result = this->host.bot_move(this->id(), key, x, z, run);
+  lua_pushboolean(L, result.ok);
+  lua_pushlstring(L, result.status.data(), result.status.size());
+  return 2;
+}
+
+int Runtime::bot_face(lua_State* L) {
+  // bot_face(key, degrees) -> ok, status
+  this->require_grant("bots");
+  this->require_context(false);
+  std::string key = this->bot_key_arg(L, 1);
+  double degrees = finite_arg(L, 2, "facing");
+  auto result = this->host.bot_face(this->id(), key, degrees);
+  lua_pushboolean(L, result.ok);
+  lua_pushlstring(L, result.status.data(), result.status.size());
+  return 2;
+}
+
+int Runtime::bot_say(lua_State* L) {
+  // bot_say(key, text) -> ok, status
+  this->require_grant("bots");
+  this->require_context(false);
+  std::string key = this->bot_key_arg(L, 1);
+  std::string text = string_arg(L, 2, 512);
+  this->account_output(text.size());
+  auto result = this->host.bot_say(this->id(), key, text);
+  lua_pushboolean(L, result.ok);
+  lua_pushlstring(L, result.status.data(), result.status.size());
+  return 2;
+}
+
+int Runtime::bot_remove(lua_State* L) {
+  // bot_remove(key) -> true if the package had that bot
+  this->require_grant("bots");
+  this->require_context(false);
+  std::string key = this->bot_key_arg(L, 1);
+  lua_pushboolean(L, this->host.bot_remove(this->id(), key));
+  return 1;
+}
+
+int Runtime::bot_list(lua_State* L) {
+  // bot_list() -> {{key=, lobby=, lobby_id=, present=, x=, z=}, ...} (lobby_id is a string, like ctx.lobby_id)
+  this->require_grant("bots");
+  this->require_context(false);
+  auto bots = this->host.bot_list(this->id());
+  if (bots.size() > 64) throw std::runtime_error("too many bots");
+  lua_createtable(L, static_cast<int>(bots.size()), 0);
+  for (size_t z = 0; z < bots.size(); z++) {
+    lua_createtable(L, 0, 6);
+    lua_pushlstring(L, bots[z].key.data(), bots[z].key.size());
+    lua_setfield(L, -2, "key");
+    lua_pushinteger(L, bots[z].lobby);
+    lua_setfield(L, -2, "lobby");
+    char lobby_id[32];
+    std::snprintf(lobby_id, sizeof(lobby_id), "%lld", static_cast<long long>(bots[z].lobby_id));
+    lua_pushstring(L, lobby_id);
+    lua_setfield(L, -2, "lobby_id");
+    lua_pushboolean(L, bots[z].present);
+    lua_setfield(L, -2, "present");
+    lua_pushnumber(L, bots[z].x);
+    lua_setfield(L, -2, "x");
+    lua_pushnumber(L, bots[z].z);
+    lua_setfield(L, -2, "z");
+    lua_rawseti(L, -2, static_cast<lua_Integer>(z + 1));
+  }
+  return 1;
+}
+
+int Runtime::bot_save_look(lua_State* L) {
+  // bot_save_look(key) -> ok, status: saves the calling player's character as bots/<key>.psochar
+  this->require_grant("bots");
+  this->require_context(true);
+  std::string key = this->bot_key_arg(L, 1);
+  auto result = this->host.bot_save_look(this->id(), *this->current_context, key);
+  lua_pushboolean(L, result.ok);
+  lua_pushlstring(L, result.status.data(), result.status.size());
+  return 2;
 }
 
 } // namespace teaserv::extensions

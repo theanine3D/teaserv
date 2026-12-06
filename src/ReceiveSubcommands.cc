@@ -1,4 +1,5 @@
 #include "ReceiveSubcommands.hh"
+#include "LobbyBots.hh"
 
 #include <math.h>
 #include <string.h>
@@ -1688,6 +1689,7 @@ static void on_change_floor_6x1F(std::shared_ptr<Client> c, SubcommandMessage& m
     }
   }
   forward_subcommand(c, msg);
+  lobby_bots::answer_floor_announcement(c);
 }
 
 static void on_change_floor_6x21(std::shared_ptr<Client> c, SubcommandMessage& msg) {

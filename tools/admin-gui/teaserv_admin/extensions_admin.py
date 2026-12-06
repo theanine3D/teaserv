@@ -48,6 +48,8 @@ GRANTS = {
     "boards": "keep score boards",
     "economy.meseta": "give players Meseta (within the Economy limits)",
     "caelum.scene": "show objects and play music in Caelum-only lobbies",
+    "bots": "add lobby bots: fake players that walk and talk in public lobbies",
+    "chat.read": "read what players say in public lobbies (not whispers, team or game chat)",
 }
 
 TIME_ZONES = [("local", "This PC's time zone"), ("UTC", "UTC")]

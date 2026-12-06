@@ -142,6 +142,7 @@ set(SOURCES
     src/ItemTranslationTable.cc
     src/LevelTable.cc
     src/Lobby.cc
+    src/LobbyBots.cc
     src/Loggers.cc
     src/MagMetadataTable.cc
     src/Main.cc
@@ -192,7 +193,7 @@ set_target_properties(newserv PROPERTIES OUTPUT_NAME teaserv)
 include(cmake/CaelumModpackFolder.cmake)
 teaserv_create_modpack_folder(newserv)
 if(NEWSERV_ENABLE_EXTENSIONS)
-    target_sources(newserv PRIVATE src/Extensions/Manager.cc src/Extensions/ManagerPlayers.cc src/Extensions/ManagerCaelum.cc src/Extensions/NativeAssets.cc)
+    target_sources(newserv PRIVATE src/Extensions/Manager.cc src/Extensions/ManagerPlayers.cc src/Extensions/ManagerCaelum.cc src/Extensions/ManagerBots.cc src/Extensions/NativeAssets.cc)
     target_compile_definitions(newserv PRIVATE NEWSERV_ENABLE_EXTENSIONS=1)
     target_link_libraries(newserv teaserv-extension-runtime)
     add_executable(extension-native-assets-tests

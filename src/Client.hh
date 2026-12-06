@@ -148,6 +148,10 @@ public:
   std::shared_ptr<const caelum::cardmods::PackKeys> caelum_session_pack_keys;
   std::shared_ptr<const Episode3::CardIndex> ep3_card_catalog() const;
   bool caelum_keys_sent = false;   // F2 flag 4 answered in this handshake (Episode3/ServerPack.hh)
+  // Server-side lobby bot (LobbyBots.hh): a lobby member without a connection. It never leads a lobby, gives up its
+  // slot when a player needs it, and every packet sent to it is discarded.
+  bool is_lobby_bot = false;
+  uint16_t lobby_bot_angle = 0; // Facing (0x10000 = a full turn); real players' facing is not tracked
 
   // Patch server state (only used for PC_PATCH and BB_PATCH versions)
   std::vector<PatchFileChecksumRequest> patch_file_checksum_requests;
@@ -346,6 +350,10 @@ public:
   }
   inline bool has_overlay() const {
     return this->overlay_character_data.get() != nullptr;
+  }
+  // Lobby bots (LobbyBots.hh) take their character from an appearance file instead of a connection
+  inline void set_lobby_bot_character(std::shared_ptr<PSOBBCharacterFile> character) {
+    this->character_data = std::move(character);
   }
 
   static std::string bank_filename(const std::string& bb_username, ssize_t index);
