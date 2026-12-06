@@ -9,17 +9,16 @@ This fork builds `teaserv.exe` on Windows and `teaserv` on other platforms, in b
 If you need help with Teaserv-specific features, you can submit an [issue](https://github.com/theanine3D/teaserv/issues), or ask for help on [Discord](https://discord.gg/j58wXpf2Ru).
 
 ## Feature Demonstration
-
+<br/>
 <img width="312" height="308" alt="extension_bot" src="https://github.com/user-attachments/assets/c968d220-367d-4c4f-b1b7-58435738fc2d" />
-Scripted lobby bot - can respond to specific strings in chat, says random messages at an interval, and can wander around within a specific radius
-
-
+<br/>Scripted lobby bot - can respond to specific strings in chat, says random messages at an interval, and can wander around within a specific radius
+<br/><br/>
 <img width="406" height="248" alt="extension_pets" src="https://github.com/user-attachments/assets/87656188-6df0-401e-b834-06834b766a0d" />
-Pet extension - pet can be spawned with $pet and then the name of the pet as a parameter. Any creature model in the game disc can be set up as a pet.
-
-
+<br/>Pet extension - pet can be spawned with $pet and then the name of the pet as a parameter. Any creature model in the game disc can be set up as a pet.
+<br/><br/>
 <img width="470" height="248" alt="customlobbies" src="https://github.com/user-attachments/assets/c0057d25-f549-4f4f-83e4-edb5d1f205c4" />
-Custom lobbies - in Caelum, the default list of 20 lobbies can be expanded with more entries, and each one can be totally customized with new models and textures.
+<br/>Custom lobbies - in Caelum, the default list of 20 lobbies can be expanded with more entries, and each one can be totally customized with new models and textures.
+<br/><br/>
 
 ## Building Teaserv from source
 
