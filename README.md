@@ -2,11 +2,24 @@
 
 Teaserv is a fork of Newserv created to enable online mod support for decomp/recomp-based ports of PSO's various versions, such as Caelum (the Episode 3 PC port). Teaserv adds support for voice chat, an opt-in Lua server extension system, as well as a GUI-based admin app. See [extension setup and API](docs/EXTENSIONS.md), [native lobby scenes](docs/EXTENSIONS-SCENES.md), and the [upstream integration map](docs/EXTENSIONS-INTEGRATION.md). Lua extensions are disabled by default. Teaserv should be considered highly experimental; if you want a stock, vanilla experience, newserv is strongly recommended instead.
 
-Many free Lua extensions come pre-packaged wtih Teaserv, such as a pets extension that lets players spawn a pet in the online lobby. For a preview of this in action, see [this video](https://youtu.be/a3FmbNO5Uq8?si=CQU8YjZSjRQywURU&t=243).
+Many free Lua extensions come pre-packaged with Teaserv, such as a pets extension that lets players spawn a pet in the online lobby. For a preview of this in action, see [this video](https://youtu.be/a3FmbNO5Uq8?si=CQU8YjZSjRQywURU&t=243).
 
 This fork builds `teaserv.exe` on Windows and `teaserv` on other platforms, in both extension build modes. Use that executable name in place of `newserv` in the upstream instructions below. The internal CMake target remains `newserv`.
 
 If you need help with Teaserv-specific features, you can submit an [issue](https://github.com/theanine3D/teaserv/issues), or ask for help on [Discord](https://discord.gg/j58wXpf2Ru).
+
+## Feature Demonstration
+
+<img width="312" height="308" alt="extension_bot" src="https://github.com/user-attachments/assets/c968d220-367d-4c4f-b1b7-58435738fc2d" />
+Scripted lobby bot - can respond to specific strings in chat, says random messages at an interval, and can wander around within a specific radius
+
+
+<img width="406" height="248" alt="extension_pets" src="https://github.com/user-attachments/assets/87656188-6df0-401e-b834-06834b766a0d" />
+Pet extension - pet can be spawned with $pet and then the name of the pet as a parameter. Any creature model in the game disc can be set up as a pet.
+
+
+<img width="470" height="248" alt="customlobbies" src="https://github.com/user-attachments/assets/c0057d25-f549-4f4f-83e4-edb5d1f205c4" />
+Custom lobbies - in Caelum, the default list of 20 lobbies can be expanded with more entries, and each one can be totally customized with new models and textures.
 
 ## Building Teaserv from source
 
