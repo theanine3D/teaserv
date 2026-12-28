@@ -397,12 +397,158 @@ std::vector<uint32_t> card_table_ids(const std::string& rel) {
   return ids;
 }
 
-// The card tables of a pack: plain entries, or the sealed files of a server modpack opened with its key.
-static std::vector<std::string> card_tables(const std::string& zip, const PackKeys& keys) {
+// ---- caelum_cards.bin (Caelum: runtime/card_merge.h; Modkit: card_merge.py), little-endian ----------------------
+//   "CCMG" u16 1 u16 0, u32 new cards, u32 patches, u32 texts
+//   new card: u16 base card, u8 x3 base ability slot of each new slot (0xFF none), u8 0, u16 0, card record
+//   patch:    u16 card, u16 offset, u16 size, u16 0, bytes padded to 4
+//   text:     u16 card, u8 language, u8 0, 0x400 bytes (client-side only)
+namespace {
+constexpr size_t CARD_RECORD = sizeof(Episode3::CardDefinition);
+constexpr size_t CARD_TEXT_RECORD = 0x400;
+constexpr size_t CARD_TABLE_LIMIT = 0x36EC0; // the game's buffer
+constexpr size_t EFFECTS_OFFSET = 0xC7, EFFECT_SIZE = 0x20, EFFECT_LABEL = 31; // each slot's localized label byte
+
+struct CardMerge {
+  struct NewCard {
+    uint32_t id, base;
+    std::array<uint8_t, 3> origins;
+    std::string record;
+  };
+  struct Patch {
+    uint32_t id;
+    size_t offset;
+    std::string bytes;
+  };
+  std::vector<NewCard> new_cards;
+  std::vector<Patch> patches;
+};
+
+CardMerge parse_card_merge(const std::string& data) {
+  auto need = [](bool ok) {
+    if (!ok) {
+      throw std::runtime_error("caelum_cards.bin is damaged");
+    }
+  };
+  if (data.size() < 20 || data.compare(0, 4, "CCMG") || u16l(data, 4) != 1) {
+    throw std::runtime_error("caelum_cards.bin is not a version-1 card merge file");
+  }
+  const uint32_t num_new = u32l(data, 8), num_patches = u32l(data, 12), num_texts = u32l(data, 16);
+  size_t at = 20;
+  CardMerge ret;
+  need(num_new <= 256 && num_new * (8 + CARD_RECORD) <= data.size() - at);
+  for (uint32_t z = 0; z < num_new; z++, at += 8 + CARD_RECORD) {
+    CardMerge::NewCard card{u32b(data, at + 8), u16l(data, at), {}, data.substr(at + 8, CARD_RECORD)};
+    for (size_t k = 0; k < 3; k++) {
+      card.origins[k] = static_cast<uint8_t>(data[at + 2 + k]);
+    }
+    need(!(card.record[0x44] & 0x80));
+    ret.new_cards.emplace_back(std::move(card));
+  }
+  for (uint32_t z = 0; z < num_patches; z++) {
+    need(data.size() - at >= 8);
+    const size_t offset = u16l(data, at + 2), size = u16l(data, at + 4), padded = (size + 3) & ~static_cast<size_t>(3);
+    // Patches change a card's data, never which card it is
+    need(size && offset >= 4 && offset + size <= CARD_RECORD && data.size() - at - 8 >= padded);
+    ret.patches.emplace_back(CardMerge::Patch{u16l(data, at), offset, data.substr(at + 8, size)});
+    at += 8 + padded;
+  }
+  need(static_cast<uint64_t>(num_texts) * (4 + CARD_TEXT_RECORD) == data.size() - at);
+  return ret;
+}
+} // namespace
+
+std::vector<uint32_t> card_merge_new_ids(const std::string& data) {
+  std::vector<uint32_t> ids;
+  for (const auto& card : parse_card_merge(data).new_cards) {
+    ids.emplace_back(card.id);
+  }
+  return ids;
+}
+
+std::string merge_cards_into_table(const std::string& rel, const std::vector<std::string>& merge_files) {
+  std::vector<CardMerge> merges;
+  for (const auto& data : merge_files) {
+    merges.emplace_back(parse_card_merge(data));
+  }
+  const size_t num_cards = card_table_ids(rel).size(); // also checks the array's bounds
+  const uint32_t root = phosg::StringReader(rel).pget<RELFileFooterBE>(rel.size() - sizeof(RELFileFooterBE)).root_offset;
+  const uint32_t array = u32b(rel, root);
+  if (u32b(rel, root + 4) != num_cards + 1) {
+    throw std::runtime_error("card table has no end marker");
+  }
+  std::string records = rel.substr(array, num_cards * CARD_RECORD);
+  const std::string end_record = rel.substr(array + num_cards * CARD_RECORD, CARD_RECORD);
+  std::map<uint32_t, size_t> offsets;
+  for (size_t z = 0; z < num_cards; z++) {
+    offsets.emplace(u32b(records, z * CARD_RECORD), z * CARD_RECORD);
+  }
+
+  for (const auto& merge : merges) {
+    for (const auto& patch : merge.patches) {
+      auto it = offsets.find(patch.id);
+      if (it != offsets.end()) {
+        records.replace(it->second + patch.offset, patch.bytes.size(), patch.bytes);
+      }
+    }
+  }
+  const auto stock_offsets = offsets; // base cards are looked up among the table's own cards only
+  for (const auto& merge : merges) {
+    for (const auto& card : merge.new_cards) {
+      if (!offsets.emplace(card.id, records.size()).second) {
+        continue;
+      }
+      std::string record = card.record;
+      if (auto base = stock_offsets.find(card.base); base != stock_offsets.end()) {
+        for (size_t k = 0; k < 3; k++) {
+          if (card.origins[k] < 3) {
+            record[EFFECTS_OFFSET + k * EFFECT_SIZE + EFFECT_LABEL] =
+                records[base->second + EFFECTS_OFFSET + card.origins[k] * EFFECT_SIZE + EFFECT_LABEL];
+          }
+        }
+      }
+      records += record;
+    }
+  }
+
+  // Write the table in the original file's layout: records, end record, count, root, relocation list, footer
+  const uint32_t count = records.size() / CARD_RECORD + 1, new_root = count * CARD_RECORD + 4;
+  if (new_root + 0x60 > CARD_TABLE_LIMIT) {
+    throw std::runtime_error("the merged card table has more cards than the game can load");
+  }
+  phosg::StringWriter w;
+  w.write(records);
+  w.write(end_record);
+  w.put_u32b(count);
+  w.put_u32b(0);
+  w.put_u32b(count);
+  w.write(std::string((32 - (w.size() & 31)) & 31, '\0'));
+  RELFileFooterBE footer;
+  footer.relocations_offset = w.size();
+  footer.num_relocations = 1;
+  footer.unused1[0] = 1;
+  footer.root_offset = new_root;
+  w.put_u16b(new_root >> 2);
+  w.write(std::string((32 - (w.size() & 31)) & 31, '\0'));
+  w.put(footer);
+  return std::move(w.str());
+}
+
+// The card files of a pack: plain entries, or the sealed files of a server modpack opened with its key.
+namespace {
+struct CardFiles {
+  std::vector<std::string> tables; // compressed PsoCardDataTbl_Base.prs
+  std::vector<std::string> merges; // caelum_cards.bin
+};
+} // namespace
+
+static CardFiles card_files(const std::string& zip, const PackKeys& keys) {
   namespace sp = caelum::serverpack;
+  CardFiles files;
   auto header_entries = zip_find(zip, [](const std::string& name) { return name == sp::HEADER_FILE; });
   if (header_entries.empty()) {
-    return zip_entries_named(zip, CARD_TABLE_FILE);
+    files.tables = zip_entries_named(zip, CARD_TABLE_FILE);
+    files.merges = zip_entries_named(zip, CARD_MERGE_FILE);
+    return files;
   }
   const auto header = sp::parse_header(header_entries[0].second);
   auto key = keys.find(header.id);
@@ -412,10 +558,10 @@ static std::vector<std::string> card_tables(const std::string& zip, const PackKe
   auto open = [&](const std::string& label, const std::string& blob) {
     return sp::open(key->second, header.id, label, reinterpret_cast<const uint8_t*>(blob.data()), blob.size());
   };
-  std::vector<std::string> tables;
   for (const auto& e : sp::parse_index(open("index", zip_entry(zip, sp::INDEX_FILE)))) {
     const size_t slash = e.path.find_last_of("/\\");
-    if (lower(slash == std::string::npos ? e.path : e.path.substr(slash + 1)) != CARD_TABLE_FILE) {
+    const std::string name = lower(slash == std::string::npos ? e.path : e.path.substr(slash + 1));
+    if (name != CARD_TABLE_FILE && name != CARD_MERGE_FILE) {
       continue;
     }
     std::string data = open(std::to_string(e.number), zip_entry(zip, sp::entry_name(e.number)));
@@ -425,21 +571,41 @@ static std::vector<std::string> card_tables(const std::string& zip, const PackKe
     if (data.size() != e.size || e.size > MAX_ENTRY_SIZE) {
       throw std::runtime_error("server modpack file size mismatch");
     }
-    tables.emplace_back(std::move(data));
+    (name == CARD_TABLE_FILE ? files.tables : files.merges).emplace_back(std::move(data));
   }
-  return tables;
+  return files;
+}
+
+static std::shared_ptr<const Episode3::CardIndex> merged_catalog(
+    std::shared_ptr<const Episode3::CardIndex> base, const std::vector<std::string>& merges) {
+  if (merges.empty()) {
+    return base;
+  }
+  if (!base) {
+    throw std::runtime_error("no card table to merge caelum_cards.bin into");
+  }
+  return Episode3::CardIndex::from_rel_data(merge_cards_into_table(
+      prs_decompress(base->get_compressed_definitions(), CARD_TABLE_LIMIT), merges), base.get());
 }
 
 PackCheck check_pack_bytes(const std::string& zip, const std::set<uint32_t>& stock_ids, const PackKeys& keys) {
   PackCheck check;
   try {
     check.result = PackCheck::Result::NO_NEW_CARDS;
-    for (const auto& compressed : card_tables(zip, keys)) {
-      for (uint32_t id : card_table_ids(prs_decompress(compressed, MAX_ENTRY_SIZE))) {
-        if (!stock_ids.count(id)) {
+    std::set<uint32_t> new_ids;
+    auto add = [&](const std::vector<uint32_t>& ids) {
+      for (uint32_t id : ids) {
+        if (!stock_ids.count(id) && new_ids.emplace(id).second) {
           check.new_card_ids.emplace_back(id);
         }
       }
+    };
+    const auto files = card_files(zip, keys);
+    for (const auto& compressed : files.tables) {
+      add(card_table_ids(prs_decompress(compressed, MAX_ENTRY_SIZE)));
+    }
+    for (const auto& merge : files.merges) {
+      add(card_merge_new_ids(merge));
     }
     if (!check.new_card_ids.empty()) {
       check.result = PackCheck::Result::NEW_CARDS;
@@ -460,10 +626,12 @@ bool incompatible(std::shared_ptr<const Episode3::CardIndex> a,
 
 std::shared_ptr<const Episode3::CardIndex> catalog_for_pack_bytes(
     const std::string& zip, std::shared_ptr<const Episode3::CardIndex> previous, const PackKeys& keys) {
-  const auto tables = card_tables(zip, keys);
-  if (tables.empty()) return previous;
+  const auto files = card_files(zip, keys);
   // Whole-file replacement, never merge independent tables. Matches pso_mods.cpp::lookup.
-  return Episode3::CardIndex::from_rel_data(prs_decompress(tables.back(), 0x36EC0), previous.get());
+  auto result = files.tables.empty()
+      ? previous
+      : Episode3::CardIndex::from_rel_data(prs_decompress(files.tables.back(), CARD_TABLE_LIMIT), previous.get());
+  return merged_catalog(result, files.merges);
 }
 
 std::shared_ptr<const Episode3::CardIndex> load_catalog(
@@ -473,7 +641,7 @@ std::shared_ptr<const Episode3::CardIndex> load_catalog(
   auto result = stock;
   // Read each archive only once and verify the exact bytes used to construct the catalog.
   // Names/URLs never select local archives: only the authenticated manifest SHA-256 does.
-  std::map<std::string, std::vector<std::string>> archives;
+  std::map<std::string, CardFiles> archives;
   std::set<std::string> wanted;
   for (const auto& pack : packs) wanted.emplace(pack.sha256);
   std::error_code ec;
@@ -483,24 +651,30 @@ std::shared_ptr<const Episode3::CardIndex> load_catalog(
       auto data = phosg::load_file(item.path().string());
       const std::string hash = lower(phosg::SHA256(data).hex());
       if (wanted.count(hash)) {
-        auto tables = card_tables(data, keys);
-        if (tables.size() > 1) tables.erase(tables.begin(), tables.end() - 1);
-        archives.emplace(hash, std::move(tables)); // retain only small card data, not every pack's textures/models
+        auto files = card_files(data, keys);
+        if (files.tables.size() > 1) files.tables.erase(files.tables.begin(), files.tables.end() - 1);
+        archives.emplace(hash, std::move(files)); // retain only small card data, not every pack's textures/models
       }
     }
   }
+  std::vector<std::string> merges;
   for (const auto& pack : packs) {
     auto it = archives.find(pack.sha256);
     if (it == archives.end()) throw std::runtime_error("Server modpack is missing from the server's local pack folder: " + pack.name);
     try {
-      if (!it->second.empty()) {
-        result = Episode3::CardIndex::from_rel_data(prs_decompress(it->second.back(), 0x36EC0), result.get());
+      if (!it->second.tables.empty()) {
+        result = Episode3::CardIndex::from_rel_data(prs_decompress(it->second.tables.back(), CARD_TABLE_LIMIT), result.get());
+      }
+      for (const auto& merge : it->second.merges) {
+        parse_card_merge(merge); // names the pack if its file is damaged
+        merges.emplace_back(merge);
       }
     } catch (const std::exception& e) {
       throw std::runtime_error("Cannot load cards from server modpack " + pack.name + ": " + e.what());
     }
   }
-  return result;
+  // Like the client: the additions of every pack go into the final table, whichever pack the table came from
+  return merged_catalog(result, merges);
 }
 
 std::filesystem::path pack_dir() {

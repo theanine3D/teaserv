@@ -12,8 +12,8 @@
 
 // Caelum card mods and cross-play (docs/CAELUM_MODPACKS.md, "Card mods and stock clients").
 //
-// A modpack in the server's mod list "adds cards" when its card table (PsoCardDataTbl_Base.prs, matched by file name
-// in any folder of the ZIP, as the client's basename overrides do) holds a card ID that the server's stock card list
+// A modpack in the server's mod list "adds cards" when its card table (PsoCardDataTbl_Base.prs) or its card additions
+// (caelum_cards.bin), matched by file name in any folder of the ZIP as the client's basename overrides do, hold a card ID that the server's stock card list
 // (system/ep3/card-definitions.mnr) does not. While any listed pack adds cards, Caelum clients (which hold the pack)
 // and stock clients must not share a game, a battle table, a spectator team, a tournament or a card trade: a stock
 // game cannot show or store a card it does not have. Packs that only change files (card art, models, text, stats of
@@ -25,6 +25,9 @@ namespace Episode3 { class CardIndex; }
 namespace caelum::cardmods {
 
 constexpr const char* CARD_TABLE_FILE = "psocarddatatbl_base.prs"; // lower case; compared case-insensitively
+// Card changes as additions (Caelum Modkit 0.7.84 and later write this instead of the whole table): new cards and
+// changed bytes of existing ones, merged into the effective table as Caelum's runtime/card_merge.h does.
+constexpr const char* CARD_MERGE_FILE = "caelum_cards.bin";
 
 // Raw DEFLATE (RFC 1951) decoder for ZIP entries; throws on bad data or output over max_size.
 std::string inflate_raw(const std::string& data, size_t max_size);
@@ -36,6 +39,12 @@ std::string zip_entry(const std::string& zip, const std::string& path);
 // Card IDs of a decompressed card table REL (footer root -> {array offset, count}, 0x128-byte records). The end
 // record (type byte +0x44 negative) is skipped. Throws on a malformed table.
 std::vector<uint32_t> card_table_ids(const std::string& rel);
+// Card IDs of the new cards in a caelum_cards.bin. Throws on a damaged file.
+std::vector<uint32_t> card_merge_new_ids(const std::string& data);
+// A decompressed card table REL with the caelum_cards.bin files applied, in order: first every file's changes to
+// existing cards (a later file wins; cards the table lacks are skipped), then every new card (an ID already taken is
+// skipped). Throws on a damaged file.
+std::string merge_cards_into_table(const std::string& rel, const std::vector<std::string>& merge_files);
 
 struct PackCheck {
   enum class Result { NO_NEW_CARDS, NEW_CARDS, NOT_FOUND, UNREADABLE };
@@ -56,7 +65,8 @@ std::vector<PackCheck> check_manifest(
     const std::set<uint32_t>& stock_ids, const PackKeys& keys = {});
 std::filesystem::path pack_dir();
 
-// The last matching entry in the last manifest pack wins, just like the client file overlay.
+// The last card table in the last manifest pack wins, just like the client file overlay; then the caelum_cards.bin of
+// every pack is merged into it, in manifest order.
 // Missing/corrupt/unlockable packs fail the handshake, never silently fall back to stock rules.
 std::shared_ptr<const Episode3::CardIndex> load_catalog(
     const std::vector<caelum::mods::Requirement>& packs, const std::filesystem::path& dir,

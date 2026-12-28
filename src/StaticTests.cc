@@ -487,6 +487,57 @@ void run_static_tests() {
     auto changed_index = Episode3::CardIndex::from_rel_data(changed);
     expect(incompatible(stock_index, changed_index));
     expect_eq(changed_index->definition_for_id(2)->def.self_cost, 5);
+    // caelum_cards.bin: changed bytes and new cards merged into the table the packs before it left
+    auto make_merge = [](const std::vector<std::pair<uint32_t, std::string>>& added,
+                          const std::vector<std::tuple<uint32_t, uint32_t, std::string>>& patches, size_t texts) {
+      phosg::StringWriter w;
+      w.write("CCMG", 4), w.put_u16l(1), w.put_u16l(0);
+      w.put_u32l(added.size()), w.put_u32l(patches.size()), w.put_u32l(texts);
+      for (const auto& [base, record] : added) {
+        w.put_u16l(base), w.put_u8(1), w.put_u8(0xFF), w.put_u8(0xFF), w.put_u8(0), w.put_u16l(0);
+        w.write(record);
+      }
+      for (const auto& [id, offset, bytes] : patches) {
+        w.put_u16l(id), w.put_u16l(offset), w.put_u16l(bytes.size()), w.put_u16l(0);
+        w.write(bytes);
+        w.write(std::string((4 - (bytes.size() & 3)) & 3, '\0'));
+      }
+      w.write(std::string(texts * 0x404, '\0'));
+      return std::move(w.str());
+    };
+    std::string new_record(0x128, '\0');
+    new_record[2] = 0x02, new_record[3] = 0xE5, new_record[0x44] = 4; // card 741
+    const auto merge_a = make_merge({{2, new_record}}, {{2, 0x45, "\x05"}, {700, 0x45, "\x01"}}, 2);
+    const auto merge_b = make_merge({{3, new_record}}, {{2, 0x45, "\x06"}, {2, 0xC7 + 0x20 + 31, "\x07"}}, 0);
+    const auto merge_zip = make_zip({{"cards/Caelum_Cards.bin", merge_a}});
+    auto merged_index = catalog_for_pack_bytes(merge_zip, stock_index);
+    expect_eq(merged_index->all_ids().size(), 12);
+    expect_eq(merged_index->definition_for_id(2)->def.self_cost, 5);
+    expect_eq(merged_index->definition_for_id(741)->def.type, Episode3::CardType::ACTION);
+    expect_eq(stock_index->definition_for_id(2)->def.self_cost, 0); // the baseline is untouched
+    expect(incompatible(stock_index, merged_index));
+    pack = check_pack_bytes(merge_zip, stock);
+    expect(pack.result == PackCheck::Result::NEW_CARDS);
+    expect_eq(pack.new_card_ids, (std::vector<uint32_t>{741}));
+    pack = check_pack_bytes(make_zip({{"caelum_cards.bin", make_merge({}, {{2, 0x45, "\x05"}}, 0)}}), stock);
+    expect(pack.result == PackCheck::Result::NO_NEW_CARDS);
+    // Two packs' files: the later change wins, a taken ID is skipped, the base card's label byte is copied
+    const auto both = merge_cards_into_table(stock_rel, {merge_a, merge_b});
+    expect_eq(card_table_ids(both).size(), 12);
+    expect_eq(both[0x128 + 0x45], 6);
+    expect_eq(both[11 * 0x128 + 0xC7 + 31], 7);
+    // Tables keep the original file's layout: merging nothing into a merged table changes no byte
+    expect_eq(merge_cards_into_table(both, {}), both);
+    if (std::filesystem::is_regular_file("system/ep3/card-definitions.mnr")) {
+      const auto real_rel = prs_decompress(phosg::load_file("system/ep3/card-definitions.mnr"));
+      expect_eq(merge_cards_into_table(real_rel, {}), real_rel);
+    }
+    for (const auto& bad : {merge_a.substr(0, merge_a.size() - 1), std::string("CCMG"), std::string(20, 'x'),
+             make_merge({}, {{2, 0x127, "ab"}}, 0), make_merge({}, {{2, 0, "\x01"}}, 0)}) {
+      expect_raises(std::runtime_error, [&] { merge_cards_into_table(stock_rel, {bad}); });
+      expect(check_pack_bytes(make_zip({{"caelum_cards.bin", bad}}), stock).result == PackCheck::Result::UNREADABLE);
+    }
+    expect_raises(std::runtime_error, [&] { catalog_for_pack_bytes(merge_zip, nullptr); });
     auto malformed = custom_rel; malformed[0x128 + 3] = 1; // duplicate ID
     expect_raises(std::runtime_error, [&] { Episode3::CardIndex::from_rel_data(malformed); });
     expect_raises(std::runtime_error, [&] { Episode3::CardIndex::from_rel_data(make_table({752})); });
@@ -568,6 +619,13 @@ void run_static_tests() {
       caelum::mods::Requirement b{phosg::tolower(phosg::SHA256(stock_zip).hex()), "stock", "https://example.invalid/b.zip"};
       expect(!incompatible(stock_index, load_catalog({a, b}, dir, stock_index)));
       expect(!incompatible(custom_index, load_catalog({b, a}, dir, stock_index)));
+      // Additions of an earlier pack still apply to the card table of a later one, as on the client
+      phosg::save_file((dir / "merge.zip").string(), merge_zip);
+      caelum::mods::Requirement m{phosg::tolower(phosg::SHA256(merge_zip).hex()), "merge", "https://example.invalid/m.zip"};
+      auto merged_first = load_catalog({m, a}, dir, stock_index);
+      expect_eq(merged_first->all_ids().size(), 13);
+      expect_eq(merged_first->definition_for_id(2)->def.self_cost, 5);
+      expect(!incompatible(merged_first, load_catalog({a, m}, dir, stock_index)));
       auto missing = a; missing.sha256 = std::string(64, '0');
       expect_raises(std::runtime_error, [&] { load_catalog({missing}, dir, stock_index); });
       expect(!incompatible(stock_index, load_catalog({}, dir, stock_index)));

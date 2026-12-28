@@ -161,7 +161,19 @@ existing server keys file. On preparation of a new manifest, the server verifies
 local ZIP hashes and reads their `PsoCardDataTbl_Base.prs` entries, case-insensitively
 in any folder. The last matching entry in the last manifest pack wins, matching
 Caelum's whole-file override order; card tables are not merged by ID. Packs with
-no card table retain the preceding catalog. Preparation fails for unavailable,
+no card table retain the preceding catalog.
+
+Packs built by the Caelum Modkit carry their card changes in `caelum_cards.bin`
+instead (new cards, and the changed bytes of existing ones). The server merges the
+file of every listed pack into the winning card table, in manifest order: changes to
+existing cards first (a later pack wins), then new cards (an ID already in the table
+is skipped). This is what Caelum itself does, so converted mods such as Episode III
+Plus play by their own card rules online. Plain and sealed packs both work. The
+pack's other rules stay on the client or the server: `deck_check off` in
+`caelum_game_rules.txt` does not relax the server's deck verification, and
+tournament COM decks still come from `system/ep3/com-decks.json`.
+
+Preparation fails for unavailable,
 unreadable or ununlockable packs or invalid tables; it never silently substitutes
 stock rules for an unprepared modded catalog. Successfully prepared immutable
 catalogs are reused for the same manifest, baseline and keys.
